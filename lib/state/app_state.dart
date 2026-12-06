@@ -43,6 +43,8 @@ class AppState extends ChangeNotifier {
   bool _showInspector = true;
   StudioPreferences _prefs = StudioPreferences();
   Timer? _saveDebounce;
+  Timer? _autoCloudDebounce;
+  bool _cloudSyncInFlight = false;
   Timer? _typingNotifyDebounce;
   final ValueNotifier<int> editorTick = ValueNotifier<int>(0);
 
@@ -291,9 +293,33 @@ class AppState extends ChangeNotifier {
 
   void _scheduleSave() {
     _saveDebounce?.cancel();
+    _autoCloudDebounce?.cancel();
     _saveDebounce = Timer(const Duration(milliseconds: 500), () {
       _storage.saveLibrary(_novels);
     });
+    _scheduleAutoCloudSync();
+  }
+
+  void _scheduleAutoCloudSync() {
+    if (!_prefs.autoDriveBackup || _googleAccount == null) return;
+    _autoCloudDebounce?.cancel();
+    _autoCloudDebounce = Timer(const Duration(seconds: 20), () {
+      autoBackupIfEnabled();
+    });
+  }
+
+  Future<void> autoBackupIfEnabled() async {
+    if (!_prefs.autoDriveBackup || _googleAccount == null || _cloudSyncInFlight) {
+      return;
+    }
+    _cloudSyncInFlight = true;
+    try {
+      await backupToGoogleDrive(isAuto: true);
+    } catch (_) {
+      // Quiet background failure is already reflected in driveSyncStatus
+    } finally {
+      _cloudSyncInFlight = false;
+    }
   }
 
   void syncHomeWidget() {
@@ -494,6 +520,20 @@ class AppState extends ChangeNotifier {
       _scheduleSave();
       notifyListeners();
     }
+  }
+
+
+  void reorderRootNode(int oldIndex, int newIndex) {
+    final novel = activeNovel;
+    if (novel == null) return;
+    if (oldIndex < 0 || oldIndex >= novel.nodes.length) return;
+    if (newIndex > oldIndex) newIndex -= 1;
+    if (newIndex < 0 || newIndex >= novel.nodes.length) return;
+    final moved = novel.nodes.removeAt(oldIndex);
+    novel.nodes.insert(newIndex, moved);
+    novel.updatedAt = DateTime.now();
+    _scheduleSave();
+    notifyListeners();
   }
 
   void selectNode(String nodeId) {
@@ -972,15 +1012,39 @@ class AppState extends ChangeNotifier {
   }
 
 
-  Future<void> signInWithGoogle() async {
+  bool _isLocalStarterOnly() {
+    if (_novels.isEmpty) return true;
+    if (_novels.length == 1 &&
+        _novels.first.title.trim() == 'The Glass Horizon' &&
+        _novels.first.totalWordCount <= 160) {
+      return true;
+    }
+    return false;
+  }
+
+  Future<String?> signInWithGoogle() async {
     final acc = await _driveBackup.signIn();
-    if (acc == null) return;
+    if (acc == null) return null;
     _googleAccount = acc;
     _prefs.cachedGoogleEmail = acc.email;
     _prefs.cachedGoogleName = acc.displayName;
     _prefs.cachedGooglePhotoUrl = acc.photoUrl;
     await _storage.savePreferences(_prefs);
     notifyListeners();
+
+    // If this is a fresh install (starter-only library), auto-restore existing Drive backup!
+    if (_isLocalStarterOnly()) {
+      try {
+        final bundle = await _driveBackup.restoreLibrary();
+        if (bundle != null && bundle.novels.isNotEmpty) {
+          final msg = await _applyBackupBundle(bundle, 'Google Drive');
+          _driveSyncStatus = DriveSyncStatus.synced;
+          notifyListeners();
+          return msg;
+        }
+      } catch (_) {}
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> _buildProfileBackupPayload() async {

@@ -42,6 +42,9 @@ class _NovelCraftAppState extends State<NovelCraftApp>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       _appState.saveNow();
+      if (state == AppLifecycleState.paused) {
+        _appState.autoBackupIfEnabled();
+      }
       if (state == AppLifecycleState.paused &&
           _appState.prefs.autoLockOnBackground &&
           (_appState.prefs.studioPin ?? '').length == 4) {

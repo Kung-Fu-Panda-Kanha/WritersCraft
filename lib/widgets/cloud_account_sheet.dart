@@ -198,8 +198,9 @@ class _CloudAccountSheetState extends State<CloudAccountSheet> {
                     onPressed: _busy
                         ? null
                         : () => _runAction('signin', () async {
-                              await widget.appState.signInWithGoogle();
-                              return 'Connected to Google Drive! Tap Restore if you have a previous backup.';
+                              final autoMsg = await widget.appState.signInWithGoogle();
+                              return autoMsg ??
+                                  'Connected to Google Drive! Auto-sync is active.';
                             }),
                     icon: _activeAction == 'signin'
                         ? const SizedBox(

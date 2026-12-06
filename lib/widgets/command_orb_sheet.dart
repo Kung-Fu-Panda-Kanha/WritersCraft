@@ -151,7 +151,7 @@ class CommandOrbSheet extends StatelessWidget {
                   const SizedBox(width: 6),
                   const Expanded(
                     child: Text(
-                      "Writer's Craft 3.0",
+                      "Writer's Craft 4.0",
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/novel_models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -262,10 +263,7 @@ class HierarchySidebar extends StatelessWidget {
     final isSelected = node.id == activeNodeId;
     final indent = (depth * 14.0).clamp(0.0, 56.0);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _InteractiveTreeRow(
+    final rowWidget = _InteractiveTreeRow(
           indent: indent,
           isExpanded: isExpanded,
           hasChildren: hasChildren,
@@ -313,7 +311,84 @@ class HierarchySidebar extends StatelessWidget {
               appState.changeNodeType(node, nextType);
             }
           },
-        ),
+        );
+
+    final draggableRow = DragTarget<({List<StoryNode> siblings, int index})>(
+      onWillAcceptWithDetails: (details) =>
+          identical(details.data.siblings, siblings) &&
+          details.data.index != index,
+      onAcceptWithDetails: (details) {
+        HapticFeedback.mediumImpact();
+        appState.moveNodeInList(siblings, details.data.index, index);
+      },
+      builder: (ctx, candidateData, rejectedData) {
+        final isHoveredTarget = candidateData.isNotEmpty;
+        return LongPressDraggable<({List<StoryNode> siblings, int index})>(
+          data: (siblings: siblings, index: index),
+          onDragStarted: () => HapticFeedback.selectionClick(),
+          feedback: Material(
+            color: Colors.transparent,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 250),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardTheme.color,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 1.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.35),
+                      blurRadius: 12,
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(iconForType(node.type),
+                        size: 16, color: Color(node.accentColorValue)),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        node.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: 0.35, child: rowWidget),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            decoration: isHoveredTarget
+                ? BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 2,
+                      ),
+                    ),
+                  )
+                : null,
+            child: rowWidget,
+          ),
+        );
+      },
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        draggableRow,
         AnimatedSize(
           duration: const Duration(milliseconds: 210),
           curve: Curves.easeOutCubic,

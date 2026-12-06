@@ -24,6 +24,31 @@ class SnapshotsSheet extends StatefulWidget {
 }
 
 class _SnapshotsSheetState extends State<SnapshotsSheet> {
+  String? _diffSnapId;
+
+  List<({bool isAdded, bool isRemoved, String line})> _computeLineDiff(
+    String oldText,
+    String newText,
+  ) {
+    final oldLines = oldText.trim().split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final newLines = newText.trim().split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final oldSet = oldLines.toSet();
+    final newSet = newLines.toSet();
+    final out = <({bool isAdded, bool isRemoved, String line})>[];
+    for (final l in oldLines) {
+      if (!newSet.contains(l)) {
+        out.add((isAdded: false, isRemoved: true, line: l));
+      }
+    }
+    for (final l in newLines) {
+      if (!oldSet.contains(l)) {
+        out.add((isAdded: true, isRemoved: false, line: l));
+      } else {
+        out.add((isAdded: false, isRemoved: false, line: l));
+      }
+    }
+    return out;
+  }
   Future<void> _saveNewSnapshot(StoryNode node) async {
     final ctrl = TextEditingController(
       text: 'Draft ${node.snapshots.length + 1}',
@@ -189,8 +214,67 @@ class _SnapshotsSheetState extends State<SnapshotsSheet> {
                               ),
                             ),
                             const SizedBox(height: 10),
+                            if (_diffSnapId == snap.id) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withOpacity(0.22),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: Theme.of(context).dividerColor),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final d in _computeLineDiff(
+                                            snap.plainText, node.plainText)
+                                        .take(12))
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 3),
+                                        child: Text(
+                                          d.isRemoved
+                                              ? '- ${d.line}'
+                                              : d.isAdded
+                                                  ? '+ ${d.line}'
+                                                  : '  ${d.line}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: d.isRemoved
+                                                ? Colors.redAccent.shade100
+                                                : d.isAdded
+                                                    ? const Color(0xFF34D399)
+                                                    : cs.onSurface
+                                                        .withOpacity(0.55),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
                             Row(
                               children: [
+                                OutlinedButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      _diffSnapId =
+                                          _diffSnapId == snap.id ? null : snap.id;
+                                    });
+                                  },
+                                  child: Text(
+                                    _diffSnapId == snap.id
+                                        ? 'Hide Diff'
+                                        : 'Compare Diff',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
                                 FilledButton.tonal(
                                   onPressed: () {
                                     HapticFeedback.mediumImpact();

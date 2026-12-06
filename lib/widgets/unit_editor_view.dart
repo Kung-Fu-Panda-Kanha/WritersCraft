@@ -47,6 +47,9 @@ class _UnitEditorViewState extends State<UnitEditorView> {
   bool _showingOriginalDiff = false;
   String? _lastAiCommandLabel;
   bool _showEditorialLens = false;
+  int _focusSecondsLeft = 25 * 60;
+  bool _focusTimerRunning = false;
+  Timer? _focusTimer;
   bool _loadingInlineAi = false;
   InlineAiSuggestion? _inlineSuggestion;
   Timer? _inlineAiTimer;
@@ -86,6 +89,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
   void dispose() {
     _inlineAiTimer?.cancel();
     _pillCollapseTimer?.cancel();
+    _focusTimer?.cancel();
     _bodyController.removeListener(_onBodyControllerChanged);
     _tts.stop();
     _hasSelection.dispose();
@@ -727,6 +731,38 @@ class _UnitEditorViewState extends State<UnitEditorView> {
     } finally {
       if (mounted) setState(() => _rewritingSelection = false);
     }
+  }
+
+
+  void _toggleFocusTimer() {
+    HapticFeedback.selectionClick();
+    if (_focusTimerRunning) {
+      _focusTimer?.cancel();
+      setState(() => _focusTimerRunning = false);
+      return;
+    }
+    setState(() => _focusTimerRunning = true);
+    _focusTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_focusSecondsLeft <= 1) {
+        _focusTimer?.cancel();
+        setState(() {
+          _focusTimerRunning = false;
+          _focusSecondsLeft = 25 * 60;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('25-minute writing sprint complete!')),
+        );
+      } else {
+        setState(() => _focusSecondsLeft--);
+      }
+    });
+  }
+
+  String _fmtFocusTimer() {
+    final m = (_focusSecondsLeft ~/ 60).toString().padLeft(2, '0');
+    final s = (_focusSecondsLeft % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   void _expandToolPill() {
@@ -1752,6 +1788,50 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                                 const Spacer(),
                               ] else
                                 const Spacer(),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: _toggleFocusTimer,
+                                onLongPress: () {
+                                  _focusTimer?.cancel();
+                                  setState(() {
+                                    _focusTimerRunning = false;
+                                    _focusSecondsLeft = 25 * 60;
+                                  });
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _focusTimerRunning
+                                            ? Icons.pause_circle_outline_rounded
+                                            : Icons.timer_outlined,
+                                        size: 13,
+                                        color: _focusTimerRunning
+                                            ? accent
+                                            : colorScheme.onSurface
+                                                .withOpacity(0.45),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        _fmtFocusTimer(),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: _focusTimerRunning
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: _focusTimerRunning
+                                              ? accent
+                                              : colorScheme.onSurface
+                                                  .withOpacity(0.45),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                               if (node.children.isNotEmpty) ...[
                                 const SizedBox(width: 8),
                                 InkWell(

@@ -276,7 +276,129 @@ class _CorkboardViewState extends State<CorkboardView> {
                         );
                       },
                     )
-                  : ListView.separated(
+                  : (_filterType == null && q.isEmpty && novel.nodes.length > 1 && cards.length == novel.nodes.length)
+                      ? ReorderableListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          itemCount: cards.length,
+                          onReorder: (oldIndex, newIndex) {
+                            widget.appState.reorderRootNode(oldIndex, newIndex);
+                          },
+                          itemBuilder: (context, idx) {
+                            final card = cards[idx];
+                            final accent = Color(card.accentColorValue);
+                            final excerpt = card.plainText
+                                .replaceAll(inlineImageTokenRegex, '')
+                                .trim();
+                            return Card(
+                              key: ValueKey(card.id),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () {
+                                  widget.appState.selectNode(card.id);
+                                  widget.onOpenCard();
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(color: accent, width: 3.5),
+                                    ),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 11),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Text(
+                                                  novel.shortTagForType(card.type),
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: accent,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  width: 6,
+                                                  height: 6,
+                                                  decoration: BoxDecoration(
+                                                    color: Color(
+                                                        card.status.colorValue),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  card.status.label,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    color: colorScheme.onSurface
+                                                        .withOpacity(0.55),
+                                                  ),
+                                                ),
+                                                const Spacer(),
+                                                Text(
+                                                  '${card.totalWordCount}w',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: colorScheme.onSurface
+                                                        .withOpacity(0.55),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              card.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTheme.styledNodeTitle(
+                                                fontPreset: card.titleFontPreset,
+                                                italic: card.titleItalic,
+                                                bold: card.titleBold,
+                                                fontSize: 14,
+                                                boldWeight: FontWeight.w700,
+                                                normalWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            if (excerpt.isNotEmpty) ...[
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                excerpt,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: colorScheme.onSurface
+                                                      .withOpacity(0.6),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        Icons.drag_indicator_rounded,
+                                        size: 18,
+                                        color: colorScheme.onSurface
+                                            .withOpacity(0.32),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        )
+                      : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       itemCount: cards.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 6),

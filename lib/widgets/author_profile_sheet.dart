@@ -522,9 +522,13 @@ class _AuthorProfileSheetState extends State<AuthorProfileSheet>
                           height: 76,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: ringColor.withOpacity(0.4),
-                              width: 2,
+                            gradient: SweepGradient(
+                              colors: [
+                                ringColor,
+                                ringColor.withOpacity(0.1),
+                                Colors.white.withOpacity(0.85),
+                                ringColor,
+                              ],
                             ),
                           ),
                         ),
@@ -1164,12 +1168,26 @@ class _AuthorProfileSheetState extends State<AuthorProfileSheet>
                           child: Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: Color(prefs.themePreset.cardHex),
-                            border: Border.all(
-                              color: ringColor.withOpacity(0.3),
-                              width: 1,
+                            borderRadius: BorderRadius.circular(22),
+                            gradient: LinearGradient(
+                              begin: Alignment(
+                                  -1.0 + offset.dy * 2.4, -1.0 + offset.dx * 2.4),
+                              end: Alignment(
+                                  1.0 + offset.dy * 2.4, 1.0 + offset.dx * 2.4),
+                              colors: cardColors,
                             ),
+                            border: Border.all(
+                              color: ringColor.withOpacity(0.55),
+                              width: 1.25,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: ringColor.withOpacity(0.24),
+                                blurRadius: 24,
+                                offset:
+                                    Offset(-offset.dy * 16, offset.dx * 16 + 8),
+                              ),
+                            ],
                           ),
                           child: isBackVisible
                               ? Transform(
@@ -1760,7 +1778,7 @@ class _AuthorProfileSheetState extends State<AuthorProfileSheet>
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   labelText: 'Writer Bio / Tagline',
-                  prefixIcon: const Icon(Icons.edit_note_rounded, size: 18),
+                  prefixIcon: const Icon(Icons.auto_awesome_outlined, size: 18),
                   filled: true,
                   fillColor:
                       colorScheme.surfaceContainerHighest.withOpacity(0.24),

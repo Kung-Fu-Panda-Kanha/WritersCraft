@@ -7,7 +7,7 @@ description: >-
   persisted World Map, Writing Sprints, PDF/EPUB/HTML/MD/TXT book export, and
   Google Drive backup.
 publish_to: 'none'
-version: 3.0.0+44
+version: 3.0.0+45
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

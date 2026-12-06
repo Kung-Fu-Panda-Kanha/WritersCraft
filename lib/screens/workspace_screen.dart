@@ -299,23 +299,31 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 : SafeArea(
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
-                        isLandscapePhone ? 24 : 16,
-                        8,
-                        isLandscapePhone ? 24 : 16,
-                        isLandscapePhone ? 8 : 16,
+                        isLandscapePhone ? 48 : 16,
+                        2,
+                        isLandscapePhone ? 48 : 16,
+                        isLandscapePhone ? 6 : 10,
                       ),
                       child: Container(
-                        height: isLandscapePhone ? 48 : 56,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        height: isLandscapePhone ? 46 : 52,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
                         decoration: BoxDecoration(
-                          color: Color(appState.prefs.themePreset.cardHex),
-                          borderRadius: BorderRadius.circular(16),
+                          color: Color(appState.prefs.themePreset.cardHex)
+                              .withOpacity(0.95),
+                          borderRadius: BorderRadius.circular(26),
                           border: Border.all(
                             color: Theme.of(context).dividerColor,
                           ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.32),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             _DockBtn(
                               icon: Icons.edit_outlined,
@@ -340,6 +348,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                               label: 'Galaxy',
                               active: _viewMode == WorkspaceViewMode.galaxy,
                               onTap: () => _switchMode(WorkspaceViewMode.galaxy),
+                            ),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () => CommandOrbSheet.show(context, appState),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: colorScheme.primary.withOpacity(0.16),
+                                  border: Border.all(
+                                    color: colorScheme.primary.withOpacity(0.45),
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.grid_view_rounded,
+                                  color: colorScheme.primary,
+                                  size: 18,
+                                ),
+                              ),
                             ),
                           ],
                         ),

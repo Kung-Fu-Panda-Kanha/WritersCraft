@@ -34,10 +34,16 @@ enum AppThemePreset {
 }
 
 enum LiveWallpaperType {
-  none('Minimal Matte', 'Zero animation · Best battery & focus'),
+  none('Minimal Matte (Coolest)', 'Zero animation · Best battery & focus'),
   starfield('Deep Space Stars', 'Subtle slow-drifting starfield'),
+  aurora('Subtle Aurora', 'Muted atmospheric night glow'),
   rain('Monsoon Rain', 'Calm dark rain streaks'),
+  fireflies('Night Embers', 'Soft warm drifting fireflies'),
+  constellationDrift('Constellation Drift', 'Linking obsidian star nodes'),
   snowfall('Midnight Snowfall', 'Soft depth-layered silver flakes'),
+  obsidianHorizon('Obsidian Horizon', 'Minimalist perspective grid shimmer'),
+  cyberGrid('Cyber Grid Pulse', 'Futuristic neon laser pulse horizon'),
+  nebulaDust('Nebula Dust', 'Weightless cosmic mist & stardust'),
   sakura('Sakura Petals', 'Gentle floating petals');
 
   const LiveWallpaperType(this.label, this.description);

@@ -268,6 +268,34 @@ class _HighCraftLiveWallpaperPainter extends CustomPainter {
         }
         return;
 
+      case LiveWallpaperType.constellationDrift:
+        // Slowly drifting star nodes that form gossamer lines when passing nearby
+        final pts = <Offset>[];
+        for (int i = 0; i < 24; i++) {
+          final bx = rng.nextDouble() * size.width;
+          final by = rng.nextDouble() * size.height;
+          final ph = rng.nextDouble() * math.pi * 2;
+          final dx = math.cos(t * 2 * math.pi + ph) * 26;
+          final dy = math.sin(t * 2 * math.pi + ph) * 26;
+          pts.add(Offset((bx + dx) % size.width, (by + dy) % size.height));
+        }
+        final lineP = Paint()..strokeWidth = 0.85;
+        for (int i = 0; i < pts.length; i++) {
+          for (int j = i + 1; j < pts.length; j++) {
+            final d = (pts[i] - pts[j]).distance;
+            if (d < 135) {
+              lineP.color = accent.withOpacity((1 - d / 135) * 0.28);
+              canvas.drawLine(pts[i], pts[j], lineP);
+            }
+          }
+          canvas.drawCircle(
+            pts[i],
+            2.1,
+            Paint()..color = accent.withOpacity(0.55),
+          );
+        }
+        return;
+
       case LiveWallpaperType.snowfall:
         // Soft depth-layered silver snowflakes
         for (int i = 0; i < 52; i++) {
@@ -286,6 +314,54 @@ class _HighCraftLiveWallpaperPainter extends CustomPainter {
         }
         return;
 
+      case LiveWallpaperType.obsidianHorizon:
+        // Minimalist futuristic perspective grid shimmer
+        final horizonY = size.height * 0.62;
+        final glow = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.transparent,
+              accent.withOpacity(0.10),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromLTWH(0, horizonY - 60, size.width, 180));
+        canvas.drawRect(Rect.fromLTWH(0, horizonY - 60, size.width, 180), glow);
+        final gridP = Paint()
+          ..strokeWidth = 0.8
+          ..color = accent.withOpacity(0.14);
+        for (int i = 0; i < 8; i++) {
+          final prog = ((i / 8) + t * 2) % 1.0;
+          final y = horizonY + (prog * prog) * (size.height - horizonY);
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), gridP);
+        }
+        for (int c = -5; c <= 5; c++) {
+          canvas.drawLine(
+            Offset(size.width * 0.5 + c * 22, horizonY),
+            Offset(size.width * 0.5 + c * 155, size.height),
+            gridP,
+          );
+        }
+        return;
+
+      case LiveWallpaperType.aurora:
+        for (int b = 0; b < 3; b++) {
+          final cx =
+              size.width * (0.25 + b * 0.25) + math.sin(t * 2 * math.pi + b) * 45;
+          final cy =
+              size.height * (0.22 + b * 0.14) + math.cos(t * 2 * math.pi + b) * 30;
+          final p = Paint()
+            ..shader = RadialGradient(
+              colors: [
+                (b == 1 ? const Color(0xFF5EEAD4) : accent).withOpacity(0.14),
+                Colors.transparent,
+              ],
+            ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: 260));
+          canvas.drawCircle(Offset(cx, cy), 260, p);
+        }
+        return;
+
       case LiveWallpaperType.rain:
         final rainP = Paint()
           ..strokeWidth = 1.0
@@ -297,6 +373,85 @@ class _HighCraftLiveWallpaperPainter extends CustomPainter {
           final y = (y0 + t * size.height * 2.2) % (size.height + 40) - 20;
           rainP.color = accent.withOpacity(0.16 + rng.nextDouble() * 0.14);
           canvas.drawLine(Offset(x0, y), Offset(x0 - 3, y + len), rainP);
+        }
+        return;
+
+      case LiveWallpaperType.fireflies:
+        for (int i = 0; i < 24; i++) {
+          final x = (rng.nextDouble() * size.width +
+                  math.sin(t * 2 * math.pi + i) * 32) %
+              size.width;
+          final y = (rng.nextDouble() * size.height +
+                  math.cos(t * 2 * math.pi + i * 1.3) * 28) %
+              size.height;
+          final glow = 0.2 + 0.5 * (0.5 + 0.5 * math.sin(t * 4 * math.pi + i));
+          canvas.drawCircle(
+            Offset(x, y),
+            8,
+            Paint()
+              ..shader = RadialGradient(
+                colors: [
+                  const Color(0xFFFBBF24).withOpacity(glow * 0.45),
+                  Colors.transparent,
+                ],
+              ).createShader(Rect.fromCircle(center: Offset(x, y), radius: 8)),
+          );
+          canvas.drawCircle(
+            Offset(x, y),
+            1.8,
+            Paint()..color = const Color(0xFFFEF3C7).withOpacity(glow),
+          );
+        }
+        return;
+
+      case LiveWallpaperType.cyberGrid:
+        // Futuristic neon horizon grid with subtle traveling pulse wave
+        final horizonY = size.height * 0.48;
+        final gridPaint = Paint()
+          ..color = accent.withOpacity(isDark ? 0.16 : 0.12)
+          ..strokeWidth = 0.9;
+        final vpX = size.width * 0.5;
+        for (int i = -6; i <= 6; i++) {
+          final bx = vpX + i * size.width * 0.17;
+          canvas.drawLine(Offset(vpX, horizonY), Offset(bx, size.height), gridPaint);
+        }
+        for (int j = 0; j < 10; j++) {
+          final frac = ((j / 10.0) + t) % 1.0;
+          final y = horizonY + frac * frac * (size.height - horizonY);
+          gridPaint.color = accent.withOpacity((0.04 + frac * 0.22).clamp(0.0, 0.28));
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+        }
+        final glow = Paint()
+          ..shader = RadialGradient(
+            colors: [accent.withOpacity(0.18), Colors.transparent],
+          ).createShader(Rect.fromCircle(center: Offset(vpX, horizonY), radius: size.width * 0.55));
+        canvas.drawRect(Offset.zero & size, glow);
+        return;
+
+      case LiveWallpaperType.nebulaDust:
+        // Weightless cosmic mist ribbons + fine drifting stardust
+        for (int b = 0; b < 3; b++) {
+          final cx = size.width * (0.25 + b * 0.28) + math.sin(t * 2 * math.pi + b) * 35;
+          final cy = size.height * (0.28 + b * 0.22) + math.cos(t * 2 * math.pi + b) * 28;
+          final r = size.width * (0.45 + b * 0.08);
+          final paint = Paint()
+            ..shader = RadialGradient(
+              colors: [
+                accent.withOpacity(isDark ? 0.14 : 0.08),
+                Colors.transparent,
+              ],
+            ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r));
+          canvas.drawCircle(Offset(cx, cy), r, paint);
+        }
+        for (int i = 0; i < 42; i++) {
+          final x = (rng.nextDouble() * size.width + t * 24) % size.width;
+          final y = (rng.nextDouble() * size.height - t * 18) % size.height;
+          final a = 0.14 + 0.35 * (0.5 + 0.5 * math.sin(t * 4 * math.pi + i));
+          canvas.drawCircle(
+            Offset(x < 0 ? x + size.width : x, y < 0 ? y + size.height : y),
+            1.1 + (i % 2) * 0.6,
+            Paint()..color = accent.withOpacity(a),
+          );
         }
         return;
 

@@ -1,0 +1,55 @@
+name: novelcraft
+description: >-
+  Writer's Craft™ — Cross-platform native novel-writing studio crafted by Panda
+  for Android, iOS, Windows, macOS, and Linux with flexible sub-pages,
+  multi-script rich text, inline page illustrations, front & back book covers,
+  custom video/photo & live wallpapers, interactive Cosmic Constellation,
+  persisted World Map, Writing Sprints, PDF/EPUB/HTML/MD/TXT book export, and
+  Google Drive backup.
+publish_to: 'none'
+version: 3.0.0+44
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  archive: ^3.6.1
+  audioplayers: ^6.1.0
+  file_picker: ^10.3.8
+  flutter_tts: ^4.2.5
+  google_sign_in: ^6.2.1
+  path_provider: ^2.1.4
+  pdf: ^3.11.1
+  url_launcher: ^6.3.1
+  uuid: ^4.5.1
+  video_player: ^2.9.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/app_icon.png
+    - assets/icon/variants/
+    - assets/audio/
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#0A0B0E"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
+  windows:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/icon/app_icon.png"

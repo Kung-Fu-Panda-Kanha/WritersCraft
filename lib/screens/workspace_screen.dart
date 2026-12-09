@@ -9,6 +9,7 @@ import '../widgets/command_orb_sheet.dart';
 import '../widgets/constellation_view.dart';
 import '../widgets/spatial_mindmap_view.dart';
 import '../widgets/corkboard_view.dart';
+import '../widgets/storyboard_timeline_view.dart';
 import '../widgets/customize_studio_sheet.dart';
 import '../widgets/find_replace_dialog.dart';
 import '../widgets/floating_music_orb.dart';
@@ -38,6 +39,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   WorkspaceViewMode _viewMode = WorkspaceViewMode.write;
   bool _useMindMap = true;
+  bool _useTimelineBoard = false;
 
   void _toggleDarkMode() {
     HapticFeedback.selectionClick();
@@ -392,11 +394,44 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
                         child: _viewMode == WorkspaceViewMode.board
-                            ? CorkboardView(
-                                key: const ValueKey('corkboard'),
-                                appState: appState,
-                                onOpenCard: () =>
-                                    _switchMode(WorkspaceViewMode.write),
+                            ? Stack(
+                                key: const ValueKey('board_stack'),
+                                children: [
+                                  _useTimelineBoard
+                                      ? StoryboardTimelineView(
+                                          appState: appState,
+                                          onOpenInEditor: () => _switchMode(
+                                              WorkspaceViewMode.write),
+                                        )
+                                      : CorkboardView(
+                                          appState: appState,
+                                          onOpenCard: () => _switchMode(
+                                              WorkspaceViewMode.write),
+                                        ),
+                                  Positioned(
+                                    bottom: 14,
+                                    right: 14,
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: () => setState(() =>
+                                          _useTimelineBoard = !_useTimelineBoard),
+                                      icon: Icon(
+                                        _useTimelineBoard
+                                            ? Icons.dashboard_outlined
+                                            : Icons.view_timeline_outlined,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        _useTimelineBoard
+                                            ? 'Corkboard'
+                                            : 'Plot Timeline',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               )
                             : _viewMode == WorkspaceViewMode.book
                                 ? BookReaderView(

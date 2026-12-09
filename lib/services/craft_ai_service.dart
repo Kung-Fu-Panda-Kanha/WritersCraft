@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import '../models/novel_models.dart';
+import 'studio_tts_service.dart';
 
 class InlineAiSuggestion {
   final List<String> words;
@@ -33,6 +34,44 @@ class SlashCommandPreset {
 /// Shared Craft AI engine powering Craft AI Studio, context-aware Live AI
 /// continuation, and the in-editor Slash-Command (`/expand`, `/intensify`, etc.)
 /// paragraph editor.
+class ParagraphPace {
+  final int index;
+  final int wordCount;
+  final double intensity; // 0.0 (calm) -> 1.0 (high tension/action)
+  final String preview;
+  final String label;
+
+  const ParagraphPace({
+    required this.index,
+    required this.wordCount,
+    required this.intensity,
+    required this.preview,
+    required this.label,
+  });
+}
+
+class BetaReaderReport {
+  final int totalWords;
+  final int dialoguePercent;
+  final double avgSentenceWords;
+  final Map<String, int> topFillerWords;
+  final List<ParagraphPace> paragraphPaces;
+  final String pacingVerdict;
+  final String? aiCritique;
+  final List<String> loreWarnings;
+
+  const BetaReaderReport({
+    required this.totalWords,
+    required this.dialoguePercent,
+    required this.avgSentenceWords,
+    required this.topFillerWords,
+    required this.paragraphPaces,
+    required this.pacingVerdict,
+    this.aiCritique,
+    this.loreWarnings = const [],
+  });
+}
+
 class CraftAiService {
   static const List<SlashCommandPreset> slashCommands = [
     SlashCommandPreset(
@@ -1075,5 +1114,234 @@ $tail''';
         errorMessage: msg.length > 85 ? '${msg.substring(0, 85)}…' : msg,
       );
     }
+  }
+
+  /// Casts speakers & emotional tones across a passage for expressive multi-voice TTS.
+  static Future<List<TtsVoiceSegment>> directVoiceDrama({
+    required String apiKey,
+    required NovelProject novel,
+    required StoryNode node,
+    required String passage,
+    String preferredModel = '',
+  }) async {
+    final cleanKey = apiKey.trim();
+    if (cleanKey.isEmpty || passage.trim().isEmpty) return [];
+
+    final trimmed = passage.length > 3500 ? passage.substring(0, 3500) : passage;
+    final loreNames = novel.loreEntries
+        .take(8)
+        .map((e) => e.name)
+        .where((n) => n.trim().isNotEmpty)
+        .join(', ');
+
+    final prompt = '''
+You are a Voice & Audio Drama Director for "${novel.title}" (Scene: "${node.title}").
+${loreNames.isNotEmpty ? 'Known characters: $loreNames' : ''}
+
+Split the passage below into sequential spoken segments in the EXACT order of the text, without rewriting or skipping words.
+For each segment assign:
+- "speaker": "Narrator" for narration, or the character's name for dialogue.
+- "emotion": one of [neutral, warm, tense, sad, excited, whisper, angry, mysterious].
+- "text": the exact text for that segment (strip outer quotation marks for dialogue).
+
+Return STRICTLY a valid JSON array:
+[{"speaker":"Narrator","emotion":"tense","text":"..."},{"speaker":"Elena","emotion":"whisper","text":"..."}]
+
+--- PASSAGE ---
+$trimmed''';
+
+    final raw = await generate(
+      apiKey: cleanKey,
+      prompt: prompt,
+      fastInline: true,
+      preferredModel: preferredModel,
+    );
+    final cleaned = raw
+        .replaceAll(RegExp(r'^```json\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'^```\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'```$', multiLine: true), '')
+        .trim();
+    final start = cleaned.indexOf('[');
+    final end = cleaned.lastIndexOf(']');
+    if (start < 0 || end <= start) return [];
+
+    final list = jsonDecode(cleaned.substring(start, end + 1)) as List<dynamic>;
+    final out = <TtsVoiceSegment>[];
+    for (final item in list) {
+      if (item is! Map) continue;
+      final txt = (item['text'] ?? '').toString().trim();
+      if (txt.isEmpty) continue;
+      final speaker = (item['speaker'] ?? 'Narrator').toString().trim();
+      final emotion = TtsEmotion.fromTag((item['emotion'] ?? 'neutral').toString());
+      out.add(TtsVoiceSegment(
+        speaker: speaker.isEmpty ? 'Narrator' : speaker,
+        emotion: emotion,
+        text: txt,
+      ));
+    }
+    return out;
+  }
+
+  /// Instant offline Pacing Heatmap + Dialogue/Filler metrics, enriched with
+  /// Craft AI Beta Reader critique & Lore consistency warnings when an API key is set.
+  static Future<BetaReaderReport> analyzeBetaReader({
+    required String apiKey,
+    required NovelProject novel,
+    required StoryNode node,
+    String preferredModel = '',
+    bool runAiCritique = true,
+  }) async {
+    final text = node.plainText.replaceAll(inlineImageTokenRegex, '').trim();
+    final words = RegExp(r"\b[\w'’-]+\b")
+        .allMatches(text)
+        .map((m) => m.group(0)!)
+        .toList();
+    final totalWords = words.length;
+
+    // Dialogue ratio
+    final quoteMatches = RegExp(r'("[^"\n]+"|“[^”\n]+”)').allMatches(text);
+    int dialogueWords = 0;
+    for (final m in quoteMatches) {
+      dialogueWords += RegExp(r"\b[\w'’-]+\b").allMatches(m.group(0)!).length;
+    }
+    final dialoguePercent = totalWords == 0
+        ? 0
+        : ((dialogueWords / totalWords) * 100).round().clamp(0, 100);
+
+    // Average sentence length
+    final sentences = text
+        .split(RegExp(r'[.!?]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final avgSentenceWords = sentences.isEmpty
+        ? 0.0
+        : totalWords / sentences.length;
+
+    // Filler word radar
+    const fillers = [
+      'just',
+      'really',
+      'very',
+      'suddenly',
+      'actually',
+      'basically',
+      'literally',
+      'seemed',
+      'started',
+      'began',
+      'felt',
+      'almost',
+    ];
+    final fillerCounts = <String, int>{};
+    for (final w in words) {
+      final low = w.toLowerCase();
+      if (fillers.contains(low)) {
+        fillerCounts[low] = (fillerCounts[low] ?? 0) + 1;
+      }
+    }
+    final sortedFillers = fillerCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final topFillers = Map<String, int>.fromEntries(sortedFillers.take(5));
+
+    // Per-paragraph Pacing Heatmap
+    final rawParas = text
+        .split(RegExp(r'\n+'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final paces = <ParagraphPace>[];
+    for (int i = 0; i < rawParas.length; i++) {
+      final p = rawParas[i];
+      final pWords = RegExp(r"\b[\w'’-]+\b").allMatches(p).length;
+      final pSents = p.split(RegExp(r'[.!?]+')).where((s) => s.trim().isNotEmpty).length;
+      final avgLen = pSents == 0 ? pWords.toDouble() : pWords / pSents;
+      final hasDialogue = p.contains('"') || p.contains('“');
+      final exclamations = '!'.allMatches(p).length;
+      // Shorter sentences + dialogue + exclamations = faster/higher intensity
+      double score = 0.42;
+      if (avgLen <= 9) score += 0.25;
+      else if (avgLen >= 22) score -= 0.18;
+      if (hasDialogue) score += 0.16;
+      score += (exclamations * 0.09).clamp(0.0, 0.22);
+      score = score.clamp(0.10, 0.98);
+      final label = score >= 0.72
+          ? 'High Tension'
+          : score >= 0.46
+              ? 'Steady Flow'
+              : 'Reflective';
+      paces.add(ParagraphPace(
+        index: i + 1,
+        wordCount: pWords,
+        intensity: score,
+        preview: p.length > 70 ? '${p.substring(0, 70)}…' : p,
+        label: label,
+      ));
+    }
+
+    final pacingVerdict = totalWords < 30
+        ? 'Write a bit more to unlock full pacing analysis.'
+        : avgSentenceWords > 22
+            ? 'Rich, atmospheric prose — consider breaking up a few long sentences for punchier tension.'
+            : dialoguePercent > 55
+                ? 'Fast, dialogue-driven scene — strong momentum.'
+                : 'Balanced rhythm between action, description, and dialogue.';
+
+    String? aiCritique;
+    List<String> loreWarnings = [];
+
+    if (runAiCritique && apiKey.trim().isNotEmpty && totalWords >= 25) {
+      try {
+        final loreCtx = novel.loreEntries
+            .take(10)
+            .map((e) => '- ${e.name} (${e.category}): ${e.traits}')
+            .join('\n');
+        final sample = text.length > 4200 ? text.substring(0, 4200) : text;
+        final prompt = '''
+Act as an insightful Beta Reader for "${novel.title}" (${novel.projectType.label}, ${novel.genre}).
+Chapter/Scene: "${node.title}"
+${loreCtx.isNotEmpty ? 'Established Lorebook:\n$loreCtx' : ''}
+
+Analyze the scene below and return STRICTLY valid JSON:
+{
+  "critique": "2-3 concise, constructive sentences covering emotional punch, pacing, and 1 specific improvement",
+  "loreWarnings": ["any continuity or character-trait contradiction against the Lorebook, or empty list"]
+}
+
+--- SCENE TEXT ---
+$sample''';
+        final raw = await generate(
+          apiKey: apiKey.trim(),
+          prompt: prompt,
+          preferredModel: preferredModel,
+        );
+        final cleaned = raw
+            .replaceAll(RegExp(r'^```json\s*', multiLine: true), '')
+            .replaceAll(RegExp(r'^```\s*', multiLine: true), '')
+            .replaceAll(RegExp(r'```$', multiLine: true), '')
+            .trim();
+        final start = cleaned.indexOf('{');
+        final end = cleaned.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+          final map = jsonDecode(cleaned.substring(start, end + 1)) as Map<String, dynamic>;
+          aiCritique = (map['critique'] as String?)?.trim();
+          loreWarnings = (map['loreWarnings'] as List<dynamic>? ?? [])
+              .map((e) => e.toString().trim())
+              .where((w) => w.isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
+    }
+
+    return BetaReaderReport(
+      totalWords: totalWords,
+      dialoguePercent: dialoguePercent,
+      avgSentenceWords: avgSentenceWords,
+      topFillerWords: topFillers,
+      paragraphPaces: paces,
+      pacingVerdict: pacingVerdict,
+      aiCritique: aiCritique,
+      loreWarnings: loreWarnings,
+    );
   }
 }

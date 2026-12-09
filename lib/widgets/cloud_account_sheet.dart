@@ -96,6 +96,91 @@ class _CloudAccountSheetState extends State<CloudAccountSheet> {
                 const SizedBox(height: 12),
 
                 if (account != null) ...[
+                  if (widget.appState.pendingDriveConflict != null) ...[
+                    Builder(builder: (ctx) {
+                      final cloud = widget.appState.pendingDriveConflict!;
+                      final localWorks = widget.appState.novels.length;
+                      final localWords = widget.appState.totalStudioWords;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color(0xFFF59E0B).withOpacity(0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.sync_problem_rounded,
+                                    size: 18, color: Color(0xFFF59E0B)),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Multi-Device Sync Diff Detected',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'This Device: $localWorks works · $localWords words\n'
+                              'Google Drive: ${cloud.novels.length} works · ${cloud.totalWords} words',
+                              style: const TextStyle(fontSize: 12, height: 1.4),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                FilledButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            'merge',
+                                            () => widget.appState.resolveDriveConflict(
+                                                DriveConflictChoice.mergeBoth),
+                                          ),
+                                  child: const Text('Merge Both',
+                                      style: TextStyle(fontSize: 12)),
+                                ),
+                                OutlinedButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            'cloud',
+                                            () => widget.appState.resolveDriveConflict(
+                                                DriveConflictChoice.restoreCloud),
+                                          ),
+                                  child: const Text('Restore Cloud',
+                                      style: TextStyle(fontSize: 12)),
+                                ),
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            'local',
+                                            () => widget.appState.resolveDriveConflict(
+                                                DriveConflictChoice.keepLocal),
+                                          ),
+                                  child: const Text('Keep Local',
+                                      style: TextStyle(fontSize: 12)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
                   Card(
                     child: ListTile(
                       leading: CircleAvatar(

@@ -4,7 +4,8 @@ import '../services/craft_ai_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_tts/flutter_tts.dart';
+import '../services/studio_tts_service.dart';
+import 'beta_reader_sheet.dart';
 import 'package:path_provider/path_provider.dart';
 import '../editor/formatting_toolbar.dart';
 import '../editor/rich_text_controller.dart';
@@ -30,14 +31,14 @@ class _UnitEditorViewState extends State<UnitEditorView> {
   late final RichTextEditingController _bodyController;
   late final TextEditingController _titleController;
   late final ScrollController _editorScrollController;
-  late final FlutterTts _tts;
   final ValueNotifier<bool> _hasSelection = ValueNotifier<bool>(false);
   String? _loadedNodeId;
   bool _showRhymeChecker = false;
   bool _showSubPages = false;
   bool _toolPillExpanded = false;
   bool _typewriterLock = false;
-  bool _isSpeaking = false;
+  bool _markdownPreviewMode = false;
+  bool _aiMultiVoiceTts = true;
   bool _rewritingSelection = false;
   bool _liveAiEnabled = false;
   String? _lastAiUndoText;
@@ -61,17 +62,6 @@ class _UnitEditorViewState extends State<UnitEditorView> {
     _bodyController = RichTextEditingController();
     _titleController = TextEditingController();
     _editorScrollController = ScrollController();
-    _tts = FlutterTts();
-    _tts.setSpeechRate(0.47);
-    _tts.setCompletionHandler(() {
-      if (mounted) setState(() => _isSpeaking = false);
-    });
-    _tts.setCancelHandler(() {
-      if (mounted) setState(() => _isSpeaking = false);
-    });
-    _tts.setErrorHandler((_) {
-      if (mounted) setState(() => _isSpeaking = false);
-    });
     _bodyController.addListener(_onBodyControllerChanged);
   }
 
@@ -91,7 +81,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
     _pillCollapseTimer?.cancel();
     _focusTimer?.cancel();
     _bodyController.removeListener(_onBodyControllerChanged);
-    _tts.stop();
+    widget.appState.tts.stop();
     _hasSelection.dispose();
     _editorScrollController.dispose();
     _bodyController.dispose();
@@ -100,9 +90,10 @@ class _UnitEditorViewState extends State<UnitEditorView> {
   }
 
   Future<void> _toggleReadAloud(StoryNode node) async {
-    if (_isSpeaking) {
-      await _tts.stop();
-      if (mounted) setState(() => _isSpeaking = false);
+    final tts = widget.appState.tts;
+    final st = tts.stateNotifier.value;
+    if (st.isPlaying || st.isPreparing) {
+      await tts.stop();
       return;
     }
     final sel = _bodyController.selection;
@@ -124,8 +115,129 @@ class _UnitEditorViewState extends State<UnitEditorView> {
       }
       return;
     }
-    setState(() => _isSpeaking = true);
-    await _tts.speak(textToRead);
+    final novel = widget.appState.activeNovel;
+    if (novel == null) return;
+    await tts.playPassage(
+      text: textToRead,
+      apiKey: widget.appState.prefs.geminiApiKey,
+      novel: novel,
+      node: node,
+      preferredModel: widget.appState.prefs.preferredAiModel,
+      expressiveMultiVoice: _aiMultiVoiceTts,
+    );
+  }
+
+  Future<void> _showTtsVoiceSettingsSheet(BuildContext context, StoryNode node) async {
+    final tts = widget.appState.tts;
+    await tts.loadVoices();
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final voices = tts.availableVoices;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'AI Voice & Emotion Studio',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Craft AI Multi-Voice & Emotion',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Casts distinct character voices & shifts pitch/pace for tense, sad, whisper & excited lines',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: _aiMultiVoiceTts,
+                  onChanged: (v) {
+                    setState(() => _aiMultiVoiceTts = v);
+                    setSheetState(() {});
+                  },
+                ),
+                Row(
+                  children: [
+                    const Text('Pace', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    Expanded(
+                      child: Slider(
+                        min: -0.15,
+                        max: 0.15,
+                        value: tts.baseRateOffset,
+                        onChanged: (v) {
+                          tts.setBaseRateOffset(v);
+                          setSheetState(() {});
+                        },
+                      ),
+                    ),
+                    Text(
+                      '${tts.baseRateOffset >= 0 ? '+' : ''}${(tts.baseRateOffset * 100).round()}%',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ],
+                ),
+                if (voices.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Primary Narrator Voice',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 38,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: const Text('Auto', style: TextStyle(fontSize: 11.5)),
+                            selected: tts.pinnedNarratorVoice == null,
+                            onSelected: (_) {
+                              tts.setPinnedNarratorVoice(null);
+                              setSheetState(() {});
+                            },
+                          ),
+                        ),
+                        for (final v in voices.take(12))
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(v.label, style: const TextStyle(fontSize: 11.5)),
+                              selected: tts.pinnedNarratorVoice == v.name,
+                              onSelected: (_) {
+                                tts.setPinnedNarratorVoice(v.name);
+                                setSheetState(() {});
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _toggleReadAloud(node);
+                  },
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Start Expressive Read Aloud'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _undoLastAiEdit(StoryNode node) {
@@ -797,7 +909,9 @@ class _UnitEditorViewState extends State<UnitEditorView> {
     }
     _loadedNodeId = node.id;
     _showSubPages = false;
-    if (_isSpeaking) { _tts.stop(); _isSpeaking = false; }
+    if (widget.appState.tts.stateNotifier.value.isPlaying || widget.appState.tts.stateNotifier.value.isPreparing) {
+      widget.appState.tts.stop();
+    }
     _lastAiUndoText = null;
     _lastAiUndoSelection = null;
     _lastAiRewrittenText = null;
@@ -1399,14 +1513,69 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                 },
               ),
               _MoreToolTile(
-                icon: _isSpeaking
+                icon: _markdownPreviewMode
+                    ? Icons.edit_note_rounded
+                    : Icons.menu_book_rounded,
+                label: _markdownPreviewMode
+                    ? 'Switch to Markdown Editor'
+                    : 'Live Markdown Preview (Read Mode)',
+                subtitle: 'Renders # headings, **bold**, *italic*, quotes & scene breaks',
+                accent: _markdownPreviewMode ? accent : null,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() => _markdownPreviewMode = !_markdownPreviewMode);
+                },
+              ),
+              _MoreToolTile(
+                icon: Icons.ios_share_rounded,
+                label: 'Export Chapter as .md',
+                subtitle: 'Share or save this page as a clean Markdown file',
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final path = await widget.appState.exportNodeMarkdown(node);
+                  await AppIconService.shareFile(path, text: node.title);
+                },
+              ),
+              _MoreToolTile(
+                icon: Icons.analytics_outlined,
+                label: 'AI Beta Reader & Pacing Heatmap',
+                subtitle: 'Paragraph pacing bars, dialogue ratio, filler radar & lore check',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  BetaReaderSheet.show(
+                    context,
+                    appState: widget.appState,
+                    novel: novel,
+                    node: node,
+                  );
+                },
+              ),
+              _MoreToolTile(
+                icon: (widget.appState.tts.stateNotifier.value.isPlaying ||
+                        widget.appState.tts.stateNotifier.value.isPreparing)
                     ? Icons.stop_circle_outlined
-                    : Icons.volume_up_outlined,
-                label: _isSpeaking ? 'Stop Reading Aloud' : 'Read Aloud (Proofread)',
-                accent: _isSpeaking ? accent : null,
+                    : Icons.record_voice_over_rounded,
+                label: (widget.appState.tts.stateNotifier.value.isPlaying ||
+                        widget.appState.tts.stateNotifier.value.isPreparing)
+                    ? 'Stop AI Voice Reading'
+                    : 'AI Voice & Emotion Read Aloud',
+                subtitle: 'Multi-voice character casting + emotional prosody',
+                accent: (widget.appState.tts.stateNotifier.value.isPlaying ||
+                        widget.appState.tts.stateNotifier.value.isPreparing)
+                    ? accent
+                    : null,
                 onTap: () {
                   Navigator.pop(ctx);
                   _toggleReadAloud(node);
+                },
+              ),
+              _MoreToolTile(
+                icon: Icons.tune_rounded,
+                label: 'AI Voice & Speed Settings',
+                subtitle: 'Choose narrator voice, emotion mode & reading pace',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showTtsVoiceSettingsSheet(context, node);
                 },
               ),
               _MoreToolTile(
@@ -2244,7 +2413,17 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                               },
                             ),
 
-                                                    // Multi-Script Rich Text Editor
+                                                    // Multi-Script Rich Text Editor or Live Markdown Preview
+                          if (_markdownPreviewMode)
+                            _MarkdownPreviewCard(
+                              text: _bodyController.text,
+                              fontSize: widget.appState.prefs.editorFontSize,
+                              lineHeight: widget.appState.prefs.editorLineHeight,
+                              accent: accent,
+                              onExitPreview: () =>
+                                  setState(() => _markdownPreviewMode = false),
+                            )
+                          else
                           Directionality(
                             textDirection: resolvedDir,
                             child: TextField(
@@ -2319,7 +2498,10 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                                 ),
                                 border: InputBorder.none,
                               ),
-                              onChanged: (_) => _persistEditorChanges(node),
+                              onChanged: (_) {
+                                widget.appState.audio.playTypewriterClick();
+                                _persistEditorChanges(node);
+                              },
                             ),
                           ),
                         ],
@@ -2943,36 +3125,78 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                   },
                 ),
                 const Spacer(),
-                if (_isSpeaking) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => _toggleReadAloud(node),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: accent.withOpacity(0.16),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                ValueListenableBuilder<TtsPlaybackState>(
+                  valueListenable: widget.appState.tts.stateNotifier,
+                  builder: (ctx, ttsState, _) {
+                    if (!ttsState.isPlaying && !ttsState.isPreparing) {
+                      return const SizedBox.shrink();
+                    }
+                    final emoColor = Color(ttsState.currentEmotion.colorHex);
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.stop_rounded, size: 12, color: accent),
-                          const SizedBox(width: 3),
-                          Text(
-                            'Stop TTS',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: accent,
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => widget.appState.tts.skipToNext(),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: emoColor.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: emoColor.withOpacity(0.45)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    ttsState.isPreparing
+                                        ? Icons.auto_awesome_rounded
+                                        : Icons.graphic_eq_rounded,
+                                    size: 11,
+                                    color: emoColor,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 145),
+                                    child: Text(
+                                      ttsState.isPreparing
+                                          ? 'Casting...'
+                                          : '${ttsState.currentSpeaker} · ${ttsState.currentEmotion.label}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: emoColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => widget.appState.tts.stop(),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: accent.withOpacity(0.16),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(Icons.stop_rounded, size: 12, color: accent),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
+                    );
+                  },
+                ),
                 Icon(
                   Icons.check_circle_outline_rounded,
                   size: 13,
@@ -3088,5 +3312,231 @@ class _MoreToolTile extends StatelessWidget {
             ),
       onTap: onTap,
     );
+  }
+}
+
+class _MarkdownPreviewCard extends StatelessWidget {
+  final String text;
+  final double fontSize;
+  final double lineHeight;
+  final Color accent;
+  final VoidCallback onExitPreview;
+
+  const _MarkdownPreviewCard({
+    required this.text,
+    required this.fontSize,
+    required this.lineHeight,
+    required this.accent,
+    required this.onExitPreview,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final clean = text.replaceAll(inlineImageTokenRegex, '').trim();
+    final lines = clean.split('\n');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: accent.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: accent.withOpacity(0.28)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.menu_book_rounded, size: 15, color: accent),
+              const SizedBox(width: 7),
+              Text(
+                'Markdown Reader Preview',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: onExitPreview,
+                icon: const Icon(Icons.edit_rounded, size: 14),
+                label: const Text('Edit', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+        if (clean.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Text(
+              'Nothing to preview yet. Switch back to Edit to write!',
+              style: TextStyle(color: cs.onSurface.withOpacity(0.45)),
+            ),
+          )
+        else
+          for (final rawLine in lines) _buildMarkdownLine(rawLine, cs),
+        const SizedBox(height: 80),
+      ],
+    );
+  }
+
+  Widget _buildMarkdownLine(String rawLine, ColorScheme cs) {
+    final line = rawLine.trimRight();
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) return const SizedBox(height: 10);
+
+    if (trimmed == '---' || trimmed == '***' || trimmed == '* * *') {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Center(
+          child: Text(
+            '✦   ✦   ✦',
+            style: TextStyle(
+              fontSize: 12,
+              letterSpacing: 4,
+              color: accent.withOpacity(0.7),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (trimmed.startsWith('### ')) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 6),
+        child: Text(
+          trimmed.substring(4),
+          style: TextStyle(
+            fontSize: fontSize + 2,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
+        ),
+      );
+    }
+    if (trimmed.startsWith('## ')) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 8),
+        child: Text(
+          trimmed.substring(3),
+          style: TextStyle(
+            fontSize: fontSize + 5,
+            fontWeight: FontWeight.w800,
+            color: cs.onSurface,
+          ),
+        ),
+      );
+    }
+    if (trimmed.startsWith('# ')) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 10),
+        child: Text(
+          trimmed.substring(2),
+          style: TextStyle(
+            fontSize: fontSize + 8,
+            fontWeight: FontWeight.w900,
+            color: accent,
+          ),
+        ),
+      );
+    }
+    if (trimmed.startsWith('> ')) {
+      return Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: accent, width: 3)),
+          color: accent.withOpacity(0.06),
+        ),
+        child: Text.rich(
+          TextSpan(
+            children: _parseInline(
+              trimmed.substring(2),
+              TextStyle(
+                fontSize: fontSize,
+                height: lineHeight,
+                fontStyle: FontStyle.italic,
+                color: cs.onSurface.withOpacity(0.85),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 10, bottom: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('•  ', style: TextStyle(fontSize: fontSize, color: accent)),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: _parseInline(
+                    trimmed.substring(2),
+                    TextStyle(fontSize: fontSize, height: lineHeight, color: cs.onSurface),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text.rich(
+        TextSpan(
+          children: _parseInline(
+            line,
+            TextStyle(fontSize: fontSize, height: lineHeight, color: cs.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<InlineSpan> _parseInline(String input, TextStyle base) {
+    final spans = <InlineSpan>[];
+    final regex = RegExp(r'(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)');
+    int last = 0;
+    for (final m in regex.allMatches(input)) {
+      if (m.start > last) {
+        spans.add(TextSpan(text: input.substring(last, m.start), style: base));
+      }
+      final tok = m.group(0)!;
+      if (tok.startsWith('**') && tok.endsWith('**')) {
+        spans.add(TextSpan(
+          text: tok.substring(2, tok.length - 2),
+          style: base.copyWith(fontWeight: FontWeight.w800),
+        ));
+      } else if (tok.startsWith('*') && tok.endsWith('*')) {
+        spans.add(TextSpan(
+          text: tok.substring(1, tok.length - 1),
+          style: base.copyWith(fontStyle: FontStyle.italic),
+        ));
+      } else if (tok.startsWith('`') && tok.endsWith('`')) {
+        spans.add(TextSpan(
+          text: tok.substring(1, tok.length - 1),
+          style: base.copyWith(
+            fontFamily: 'monospace',
+            backgroundColor: accent.withOpacity(0.14),
+          ),
+        ));
+      }
+      last = m.end;
+    }
+    if (last < input.length) {
+      spans.add(TextSpan(text: input.substring(last), style: base));
+    }
+    return spans;
   }
 }

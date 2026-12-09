@@ -198,6 +198,44 @@ def patch_manifest(pkg: str):
                 android:resource="@xml/writers_craft_widget_info" />
         </receiver>""")
 
+    open_with_filters = """            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\..*\\.md" />
+                <data android:pathPattern=".*\\.markdown" />
+                <data android:pathPattern=".*\\.txt" />
+                <data android:pathPattern=".*\\..*\\.txt" />
+                <data android:pathPattern=".*\\.docx" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            </intent-filter>
+        </activity>"""
+    assert "</activity>" in xml
+    xml = xml.replace("</activity>", open_with_filters, 1)
+
     block = "\n".join(extras) + "\n    </application>"
     assert "</application>" in xml
     xml = xml.replace("</application>", block, 1)
@@ -313,16 +351,22 @@ import android.content.pm.ShortcutManager
 import android.graphics.BitmapFactory
 import android.app.Activity
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {{
     private val channelName = "writers_craft/app_icon"
+    private var appChannel: MethodChannel? = null
+    private var pendingIncomingFilePath: String? = null
     private var pendingVoiceResult: MethodChannel.Result? = null
     private val voiceRequestCode = 9042
     private val aliasMap = mapOf(
@@ -334,10 +378,108 @@ class MainActivity : FlutterActivity() {{
         "indigo" to "{pkg}.IconIndigo"
     )
 
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent, fromNewIntent = false)
+    }}
+
+    override fun onNewIntent(intent: Intent) {{
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent, fromNewIntent = true)
+    }}
+
+    private fun handleIncomingIntent(intent: Intent?, fromNewIntent: Boolean) {{
+        if (intent == null) return
+        val action = intent.action ?: return
+        var uri: Uri? = null
+        var sharedText: String? = null
+
+        when (action) {{
+            Intent.ACTION_VIEW -> uri = intent.data
+            Intent.ACTION_SEND -> {{
+                uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                }} else {{
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }}
+                if (uri == null) {{
+                    sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                }}
+            }}
+        }}
+
+        var cachedPath: String? = null
+        if (uri != null) {{
+            cachedPath = copyUriToCache(uri, intent.type)
+        }} else if (!sharedText.isNullOrBlank()) {{
+            try {{
+                val dir = File(cacheDir, "incoming_${{System.currentTimeMillis()}}")
+                dir.mkdirs()
+                val outFile = File(dir, "Shared Note.md")
+                outFile.writeText(sharedText)
+                cachedPath = outFile.absolutePath
+            }} catch (_: Exception) {{}}
+        }}
+
+        if (cachedPath != null) {{
+            if (fromNewIntent && appChannel != null) {{
+                runOnUiThread {{
+                    appChannel?.invokeMethod("onIncomingFile", cachedPath)
+                }}
+            }} else {{
+                pendingIncomingFilePath = cachedPath
+            }}
+        }}
+    }}
+
+    private fun copyUriToCache(uri: Uri, intentMime: String?): String? {{
+        return try {{
+            var displayName: String? = null
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {{ cursor ->
+                if (cursor.moveToFirst()) {{
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = cursor.getString(idx)
+                }}
+            }}
+            if (displayName.isNullOrBlank()) {{
+                displayName = uri.lastPathSegment?.substringAfterLast('/')
+            }}
+            var safeName = (displayName ?: "Imported Draft.md")
+                .replace(Regex("[\\/:*?\"<>|]"), "_")
+                .trim()
+            if (safeName.isEmpty()) safeName = "Imported Draft.md"
+
+            val lower = safeName.lowercase()
+            if (!lower.endsWith(".md") && !lower.endsWith(".markdown") &&
+                !lower.endsWith(".txt") && !lower.endsWith(".docx")) {{
+                val mime = (contentResolver.getType(uri) ?: intentMime ?: "").lowercase()
+                safeName += when {{
+                    mime.contains("markdown") -> ".md"
+                    mime.contains("wordprocessingml") -> ".docx"
+                    else -> ".txt"
+                }}
+            }}
+
+            val dir = File(cacheDir, "incoming_${{System.currentTimeMillis()}}")
+            dir.mkdirs()
+            val outFile = File(dir, safeName)
+            contentResolver.openInputStream(uri)?.use {{ input ->
+                FileOutputStream(outFile).use {{ output ->
+                    input.copyTo(output)
+                }}
+            }} ?: return null
+            outFile.absolutePath
+        }} catch (_: Exception) {{
+            null
+        }}
+    }}
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler {{ call, result ->
+        appChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        appChannel!!.setMethodCallHandler {{ call, result ->
                 when (call.method) {{
                     "setLauncherIcon" -> {{
                         val iconId = call.argument<String>("iconId") ?: "gold"
@@ -467,6 +609,11 @@ class MainActivity : FlutterActivity() {{
                             pendingVoiceResult = null
                             result.success(null)
                         }}
+                    }}
+                    "getInitialIncomingFile" -> {{
+                        val path = pendingIncomingFilePath
+                        pendingIncomingFilePath = null
+                        result.success(path)
                     }}
                     else -> result.notImplemented()
                 }}

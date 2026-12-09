@@ -405,6 +405,45 @@ class MusicLibraryPage extends StatelessWidget {
                         ),
                       ],
                     ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(Icons.keyboard_alt_outlined, size: 16),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Typewriter Clicks',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      const Spacer(),
+                      Switch.adaptive(
+                        value: audio.typewriterEnabled,
+                        onChanged: (v) {
+                          HapticFeedback.selectionClick();
+                          audio.setTypewriterEnabled(v);
+                        },
+                      ),
+                    ],
+                  ),
+                  if (audio.typewriterEnabled)
+                    Row(
+                      children: [
+                        Icon(Icons.volume_down_rounded,
+                            size: 15, color: cs.onSurface.withOpacity(0.5)),
+                        Expanded(
+                          child: Slider(
+                            value: audio.typewriterVolume,
+                            onChanged: audio.setTypewriterVolume,
+                          ),
+                        ),
+                        Text(
+                          '${(audio.typewriterVolume * 100).round()}%',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: cs.onSurface.withOpacity(0.55),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),

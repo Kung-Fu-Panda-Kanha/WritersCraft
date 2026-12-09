@@ -65,9 +65,13 @@ class StudioAudioService extends ChangeNotifier {
 
   final AudioPlayer _player = AudioPlayer();
   final AudioPlayer _ambientPlayer = AudioPlayer();
+  final AudioPlayer _typewriterPlayer = AudioPlayer();
   final ValueNotifier<Duration> positionNotifier = ValueNotifier<Duration>(Duration.zero);
   String _ambientMode = 'off'; // 'off', 'rain', 'vinyl'
   double _ambientVolume = 0.45;
+  bool _typewriterEnabled = false;
+  double _typewriterVolume = 0.45;
+  DateTime _lastKeystrokeAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   SoundtrackItem? _currentTrack;
   bool _isPlaying = false;
@@ -85,6 +89,8 @@ class StudioAudioService extends ChangeNotifier {
   Duration get duration => _duration;
   String get ambientMode => _ambientMode;
   double get ambientVolume => _ambientVolume;
+  bool get typewriterEnabled => _typewriterEnabled;
+  double get typewriterVolume => _typewriterVolume;
 
   int? get sleepMinutesRemaining {
     if (_sleepEndsAt == null) return null;
@@ -99,6 +105,8 @@ class StudioAudioService extends ChangeNotifier {
   }
 
   StudioAudioService() {
+    _typewriterPlayer.setPlayerMode(PlayerMode.lowLatency);
+    _typewriterPlayer.setReleaseMode(ReleaseMode.stop);
     _player.setReleaseMode(ReleaseMode.loop);
     _player.onDurationChanged.listen((d) {
       if (_duration != d) {
@@ -240,6 +248,28 @@ class StudioAudioService extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setTypewriterEnabled(bool enabled) {
+    _typewriterEnabled = enabled;
+    notifyListeners();
+  }
+
+  void setTypewriterVolume(double v) {
+    _typewriterVolume = v.clamp(0.0, 1.0);
+    notifyListeners();
+  }
+
+  Future<void> playTypewriterClick() async {
+    if (!_typewriterEnabled) return;
+    final now = DateTime.now();
+    if (now.difference(_lastKeystrokeAt).inMilliseconds < 42) return;
+    _lastKeystrokeAt = now;
+    try {
+      await _typewriterPlayer.stop();
+      await _typewriterPlayer.setVolume(_typewriterVolume);
+      await _typewriterPlayer.play(AssetSource('audio/typewriter_click.wav'));
+    } catch (_) {}
+  }
+
   Future<void> setAmbientVolume(double v) async {
     _ambientVolume = v.clamp(0.0, 1.0);
     try {
@@ -254,6 +284,7 @@ class StudioAudioService extends ChangeNotifier {
     positionNotifier.dispose();
     _player.dispose();
     _ambientPlayer.dispose();
+    _typewriterPlayer.dispose();
     super.dispose();
   }
 }

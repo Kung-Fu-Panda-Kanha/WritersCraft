@@ -401,6 +401,7 @@ class StoryNode {
   bool centerAligned;
   String? moodTrackId;
   String moodAmbient; // 'off', 'rain', 'vinyl'
+  String storyBeat;
   String? voiceMemoPath;
   bool isExpanded;
   DateTime createdAt;
@@ -429,6 +430,7 @@ class StoryNode {
     this.centerAligned = false,
     this.moodTrackId,
     this.moodAmbient = 'off',
+    this.storyBeat = '',
     this.voiceMemoPath,
     this.isExpanded = true,
     DateTime? createdAt,
@@ -497,6 +499,7 @@ class StoryNode {
         'centerAligned': centerAligned,
         'moodTrackId': moodTrackId,
         'moodAmbient': moodAmbient,
+        'storyBeat': storyBeat,
         'voiceMemoPath': voiceMemoPath,
         'isExpanded': isExpanded,
         'createdAt': createdAt.toIso8601String(),
@@ -535,6 +538,7 @@ class StoryNode {
       centerAligned: json['centerAligned'] == true,
       moodTrackId: json['moodTrackId'] as String?,
       moodAmbient: json['moodAmbient'] as String? ?? 'off',
+      storyBeat: json['storyBeat'] as String? ?? '',
       voiceMemoPath: json['voiceMemoPath'] as String?,
       isExpanded: json['isExpanded'] != false,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),

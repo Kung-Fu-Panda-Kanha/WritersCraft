@@ -9,6 +9,7 @@ import '../services/google_drive_backup_service.dart';
 import '../services/app_icon_service.dart';
 import '../services/draft_import_service.dart';
 import '../services/studio_audio_service.dart';
+import '../services/studio_tts_service.dart';
 import '../theme/app_theme.dart';
 
 class NodeSelectionPath {
@@ -25,10 +26,15 @@ class NodeSelectionPath {
 
 enum DriveSyncStatus { idle, syncing, synced, pending, error }
 
+enum DriveConflictChoice { keepLocal, restoreCloud, mergeBoth }
+
 class AppState extends ChangeNotifier {
   final StorageService _storage = StorageService();
   final GoogleDriveBackupService _driveBackup = GoogleDriveBackupService();
   final StudioAudioService audio = StudioAudioService();
+  final StudioTtsService tts = StudioTtsService();
+  DriveBackupBundle? _pendingDriveConflict;
+  DriveBackupBundle? get pendingDriveConflict => _pendingDriveConflict;
   GoogleBackupAccount? _googleAccount;
   DriveSyncStatus _driveSyncStatus = DriveSyncStatus.idle;
   DriveSyncStatus get driveSyncStatus => _driveSyncStatus;
@@ -277,6 +283,13 @@ class AppState extends ChangeNotifier {
     _isLoading = false;
     notifyListeners();
     syncHomeWidget();
+    AppIconService.listenForIncomingFiles((path) {
+      importExternalFile(path);
+    });
+    final initialIncoming = await AppIconService.getInitialIncomingFile();
+    if (initialIncoming != null && initialIncoming.isNotEmpty) {
+      await importExternalFile(initialIncoming);
+    }
     // Silently refresh live Google token in the background
     _driveBackup.restoreSession().then((acc) {
       if (acc != null) {
@@ -604,6 +617,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     syncHomeWidget();
     return novel;
+  }
+
+  /// Imports an external .md / .txt / .docx file (e.g. from Android "Open with")
+  /// and immediately opens it in the editor.
+  Future<NovelProject?> importExternalFile(
+    String filePath, {
+    WritingProjectType projectType = WritingProjectType.novel,
+  }) async {
+    try {
+      final imported = await DraftImportService.importFile(
+        filePath,
+        projectType: projectType,
+      );
+      final novel = importDraftProject(imported, projectType: projectType);
+      openNovel(novel.id);
+      return novel;
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        final f = File(filePath);
+        if (f.parent.path.contains('incoming_') && await f.exists()) {
+          await f.parent.delete(recursive: true);
+        }
+      } catch (_) {}
+    }
   }
 
   void restoreTrashItem(String trashId) {
@@ -1043,8 +1082,87 @@ class AppState extends ChangeNotifier {
           return msg;
         }
       } catch (_) {}
+    } else {
+      // Multi-device conflict check: surface diff if Drive has newer or different works
+      try {
+        final bundle = await _driveBackup.restoreLibrary();
+        if (bundle != null && bundle.novels.isNotEmpty) {
+          final localIds = _novels.map((n) => n.id).toSet();
+          final hasNewCloudWorks =
+              bundle.novels.any((n) => !localIds.contains(n.id));
+          final localLatest = _novels.isEmpty
+              ? DateTime.fromMillisecondsSinceEpoch(0)
+              : _novels
+                  .map((n) => n.updatedAt)
+                  .reduce((a, b) => a.isAfter(b) ? a : b);
+          final cloudNewer = bundle.exportedAt != null &&
+              bundle.exportedAt!.isAfter(
+                localLatest.add(const Duration(minutes: 2)),
+              );
+          if (hasNewCloudWorks || cloudNewer || bundle.novels.length != _novels.length) {
+            _pendingDriveConflict = bundle;
+            notifyListeners();
+          }
+        }
+      } catch (_) {}
     }
     return null;
+  }
+
+  Future<String> resolveDriveConflict(DriveConflictChoice choice) async {
+    final bundle = _pendingDriveConflict;
+    _pendingDriveConflict = null;
+    if (bundle == null) {
+      notifyListeners();
+      return 'No sync conflict pending.';
+    }
+    if (choice == DriveConflictChoice.keepLocal) {
+      notifyListeners();
+      return await backupToGoogleDrive();
+    }
+    if (choice == DriveConflictChoice.restoreCloud) {
+      final msg = await _applyBackupBundle(bundle, 'Google Drive');
+      _driveSyncStatus = DriveSyncStatus.synced;
+      notifyListeners();
+      return msg;
+    }
+    // Merge both: keep all local works, add missing cloud works, update older local copies
+    final byId = <String, NovelProject>{for (final n in _novels) n.id: n};
+    int added = 0;
+    int updated = 0;
+    for (final cloudNovel in bundle.novels) {
+      final existing = byId[cloudNovel.id];
+      if (existing == null) {
+        _novels.add(cloudNovel);
+        added++;
+      } else if (cloudNovel.updatedAt.isAfter(existing.updatedAt)) {
+        final idx = _novels.indexWhere((n) => n.id == cloudNovel.id);
+        if (idx >= 0) {
+          _novels[idx] = cloudNovel;
+          updated++;
+        }
+      }
+    }
+    await _storage.saveLibrary(_novels);
+    _driveSyncStatus = DriveSyncStatus.synced;
+    notifyListeners();
+    return 'Merged Drive backup (+$added new, $updated updated).';
+  }
+
+  Future<String> exportNodeMarkdown(StoryNode node) async {
+    final dir = await getTemporaryDirectory();
+    final safe = node.title
+        .replaceAll(RegExp(r'[^A-Za-z0-9._ -]'), '_')
+        .trim();
+    final fileName = '${safe.isEmpty ? 'chapter' : safe}.md';
+    final file = File('${dir.path}/$fileName');
+    final buf = StringBuffer('# ${node.title}\n\n');
+    if (node.povCharacter.trim().isNotEmpty) {
+      buf.writeln('> POV: ${node.povCharacter.trim()}\n');
+    }
+    buf.writeln(node.plainText.replaceAll(inlineImageTokenRegex, '').trim());
+    await file.writeAsString(buf.toString());
+    return file.path;
   }
 
   Future<Map<String, dynamic>> _buildProfileBackupPayload() async {
@@ -1243,6 +1361,7 @@ class AppState extends ChangeNotifier {
     _typingNotifyDebounce?.cancel();
     editorTick.dispose();
     audio.dispose();
+    tts.dispose();
     super.dispose();
   }
 }

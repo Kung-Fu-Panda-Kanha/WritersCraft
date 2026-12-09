@@ -140,4 +140,24 @@ class AppIconService {
       return null;
     }
   }
+
+  /// Returns a cached file path if Android launched Writer's Craft via "Open with" / Share.
+  static Future<String?> getInitialIncomingFile() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('getInitialIncomingFile');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Listens for incoming "Open with" / Share file intents while the app is already running.
+  static void listenForIncomingFiles(void Function(String filePath) onFile) {
+    if (!Platform.isAndroid) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onIncomingFile' && call.arguments is String) {
+        onFile(call.arguments as String);
+      }
+    });
+  }
 }

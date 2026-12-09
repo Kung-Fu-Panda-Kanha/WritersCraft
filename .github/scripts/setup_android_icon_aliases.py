@@ -447,7 +447,7 @@ class MainActivity : FlutterActivity() {{
                 displayName = uri.lastPathSegment?.substringAfterLast('/')
             }}
             var safeName = (displayName ?: "Imported Draft.md")
-                .replace(Regex("[\\/:*?\"<>|]"), "_")
+                .replace(Regex("[^A-Za-z0-9._ -]"), "_")
                 .trim()
             if (safeName.isEmpty()) safeName = "Imported Draft.md"
 

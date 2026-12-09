@@ -116,19 +116,18 @@ class StudioTtsService {
   String? get pinnedNarratorVoice => _pinnedNarratorVoice;
   double get baseRateOffset => _baseRateOffset;
 
+  void _completeUtterance() {
+    final c = _utteranceCompleter;
+    _utteranceCompleter = null;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    }
+  }
+
   StudioTtsService() {
-    _tts.setCompletionHandler(() {
-      _utteranceCompleter?.complete();
-      _utteranceCompleter = null;
-    });
-    _tts.setCancelHandler(() {
-      _utteranceCompleter?.complete();
-      _utteranceCompleter = null;
-    });
-    _tts.setErrorHandler((_) {
-      _utteranceCompleter?.complete();
-      _utteranceCompleter = null;
-    });
+    _tts.setCompletionHandler(_completeUtterance);
+    _tts.setCancelHandler(_completeUtterance);
+    _tts.setErrorHandler((_) => _completeUtterance());
   }
 
   Future<void> loadVoices() async {
@@ -174,8 +173,7 @@ class StudioTtsService {
 
   Future<void> stop() async {
     _sessionToken++;
-    _utteranceCompleter?.complete();
-    _utteranceCompleter = null;
+    _completeUtterance();
     try {
       await _tts.stop();
     } catch (_) {}
@@ -188,8 +186,7 @@ class StudioTtsService {
 
   Future<void> skipToNext() async {
     if (!stateNotifier.value.isPlaying) return;
-    _utteranceCompleter?.complete();
-    _utteranceCompleter = null;
+    _completeUtterance();
     try {
       await _tts.stop();
     } catch (_) {}
@@ -324,7 +321,7 @@ class StudioTtsService {
         await _tts.speak(seg.text);
         await completer.future.timeout(
           Duration(seconds: (seg.text.length ~/ 6).clamp(8, 90)),
-          onTimeout: () {},
+          onTimeout: () => _completeUtterance(),
         );
       } catch (_) {}
 
@@ -437,7 +434,7 @@ class StudioTtsService {
 
   void dispose() {
     _sessionToken++;
-    _utteranceCompleter?.complete();
+    _completeUtterance();
     _tts.stop();
     stateNotifier.dispose();
   }

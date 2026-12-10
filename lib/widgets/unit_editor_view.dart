@@ -34,7 +34,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
   final ValueNotifier<bool> _hasSelection = ValueNotifier<bool>(false);
   String? _loadedNodeId;
   bool _showRhymeChecker = false;
-  bool _showSubPages = false;
+  bool _showSubPages = true;
   bool _toolPillExpanded = false;
   bool _typewriterLock = false;
   bool _markdownPreviewMode = false;
@@ -908,7 +908,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
       return;
     }
     _loadedNodeId = node.id;
-    _showSubPages = false;
+    _showSubPages = true;
     if (widget.appState.tts.stateNotifier.value.isPlaying || widget.appState.tts.stateNotifier.value.isPreparing) {
       widget.appState.tts.stop();
     }
@@ -2106,62 +2106,138 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                             },
                           ),
 
-                          // Collapsible Sub-Pages Drawer (hidden by default so prose begins immediately)
+                          // Notion-style Inline Sub-Pages List (shown automatically when a page has sub-units)
                           AnimatedCrossFade(
                             duration: const Duration(milliseconds: 200),
                             crossFadeState: (_showSubPages && node.children.isNotEmpty)
                                 ? CrossFadeState.showFirst
                                 : CrossFadeState.showSecond,
                             firstChild: Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: node.children.map((child) {
-                                  final childColor = Color(child.accentColorValue);
-                                  return InkWell(
-                                    borderRadius: BorderRadius.circular(10),
-                                    onTap: () => widget.appState.selectNode(child.id),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 6.5),
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context).cardTheme.color,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: Theme.of(context).dividerColor,
+                              padding: const EdgeInsets.only(top: 14, bottom: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final child in node.children)
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        widget.appState.selectNode(child.id);
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 7.5,
+                                          horizontal: 4,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.description_outlined,
+                                              size: 18,
+                                              color: Color(child.accentColorValue)
+                                                  .withOpacity(0.88),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                child.title,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 15.5,
+                                                  fontWeight: FontWeight.w500,
+                                                  height: 1.3,
+                                                  color: colorScheme.onSurface
+                                                      .withOpacity(0.92),
+                                                  decoration:
+                                                      TextDecoration.underline,
+                                                  decorationColor: colorScheme
+                                                      .onSurface
+                                                      .withOpacity(0.26),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            if (child.children.isNotEmpty)
+                                              Container(
+                                                margin: const EdgeInsets.only(
+                                                    right: 6),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: colorScheme.onSurface
+                                                      .withOpacity(0.08),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  '${child.children.length}',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: colorScheme.onSurface
+                                                        .withOpacity(0.6),
+                                                  ),
+                                                ),
+                                              ),
+                                            Text(
+                                              '${child.totalWordCount}w',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: colorScheme.onSurface
+                                                    .withOpacity(0.42),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 2),
+                                            Icon(
+                                              Icons.chevron_right_rounded,
+                                              size: 16,
+                                              color: colorScheme.onSurface
+                                                  .withOpacity(0.35),
+                                            ),
+                                          ],
                                         ),
                                       ),
+                                    ),
+                                  const SizedBox(height: 4),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => _promptAddSubPage(context, node),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 7,
+                                        horizontal: 4,
+                                      ),
                                       child: Row(
-                                        mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(
-                                            HierarchySidebar.iconForType(child.type),
-                                            size: 13.5,
-                                            color: childColor,
+                                            Icons.add_rounded,
+                                            size: 17,
+                                            color: colorScheme.onSurface
+                                                .withOpacity(0.45),
                                           ),
-                                          const SizedBox(width: 6),
+                                          const SizedBox(width: 10),
                                           Text(
-                                            child.title,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            '${child.totalWordCount}w',
+                                            'New sub-page',
                                             style: TextStyle(
-                                              fontSize: 10.5,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w500,
                                               color: colorScheme.onSurface
-                                                  .withOpacity(0.45),
+                                                  .withOpacity(0.48),
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
-                                  );
-                                }).toList(),
+                                  ),
+                                  Divider(
+                                    height: 18,
+                                    color: colorScheme.onSurface.withOpacity(0.08),
+                                  ),
+                                ],
                               ),
                             ),
                             secondChild: const SizedBox.shrink(),

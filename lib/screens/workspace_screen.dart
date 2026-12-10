@@ -241,6 +241,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       const SizedBox(width: 4),
                     ],
                   ),
+            drawerEdgeDragWidth: isDesktop ? null : 96,
             drawer: isDesktop
                 ? null
                 : Drawer(
@@ -296,6 +297,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                   ),
             // Refined Matte Obsidian Floating Dock (auto-hides in Zen Mode & while typing!)
+            ),
             bottomNavigationBar: (isDesktop || keyboardOpen || isZen)
                 ? null
                 : SafeArea(
@@ -376,7 +378,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ),
                     ),
                   ),
-            body: Stack(
+            body: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (details) {
+                if (isDesktop) return;
+                final v = details.primaryVelocity ?? 0;
+                // Swipe left-to-right anywhere inside Write mode to open Arc/Chapter/Unit menu
+                if (v > 320 &&
+                    _viewMode == WorkspaceViewMode.write &&
+                    !(_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+                  HapticFeedback.selectionClick();
+                  _scaffoldKey.currentState?.openDrawer();
+                }
+              },
+              child: Stack(
               children: [
                 Row(
                   children: [

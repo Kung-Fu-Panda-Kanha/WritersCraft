@@ -175,8 +175,7 @@ class StoryboardTimelineView extends StatelessWidget {
                                           tooltip: 'Assign Plot Beat',
                                           onSelected: (newBeat) {
                                             HapticFeedback.selectionClick();
-                                            node.storyBeat = newBeat;
-                                            appState.notifyNodeContentChanged();
+                                            appState.updateNodeStoryBeat(node, newBeat);
                                           },
                                           itemBuilder: (_) => storyBeats
                                               .map((b) => PopupMenuItem<String>(
@@ -245,7 +244,7 @@ class StoryboardTimelineView extends StatelessWidget {
                                             ),
                                           ),
                                         Text(
-                                          '${node.wordCount}w · ${node.status.label}',
+                                          '${node.ownWordCount}w · ${node.status.label}',
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             color: cs.onSurface.withOpacity(0.55),

@@ -825,6 +825,13 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  void updateNodeStoryBeat(StoryNode node, String beat) {
+    node.storyBeat = beat;
+    node.updatedAt = DateTime.now();
+    _scheduleSave();
+    notifyListeners();
+  }
+
   void updateNodeMeta(
     StoryNode node, {
     String? title,

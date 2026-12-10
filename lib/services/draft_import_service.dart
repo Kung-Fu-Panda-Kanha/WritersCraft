@@ -811,8 +811,7 @@ class DraftImportService {
         consumedKeys.add(pk);
         final formatted = _formatJsonValue(map[pk]);
         if (formatted.isNotEmpty) {
-          if (bodyBuf.isNotEmpty) bodyBuf.writeln('
-');
+          if (bodyBuf.isNotEmpty) bodyBuf.writeln('\n');
           bodyBuf.write(formatted);
         }
       }
@@ -824,10 +823,8 @@ class DraftImportService {
       final formatted = _formatJsonValue(entry.value);
       if (formatted.isEmpty) continue;
       final label = _humanizeKey(entry.key);
-      if (bodyBuf.isNotEmpty) bodyBuf.writeln('
-');
-      if (formatted.contains('
-')) {
+      if (bodyBuf.isNotEmpty) bodyBuf.writeln('\n');
+      if (formatted.contains('\n')) {
         bodyBuf.writeln('## $label');
         bodyBuf.write(formatted);
       } else {
@@ -861,8 +858,7 @@ class DraftImportService {
           lines.add('$pad- $s');
         }
       }
-      return lines.join('
-');
+      return lines.join('\n');
     }
     if (val is Map) {
       final lines = <String>[];
@@ -870,17 +866,14 @@ class DraftImportService {
         final s = _formatJsonValue(e.value, indent: indent + 1);
         if (s.isNotEmpty) {
           final k = _humanizeKey(e.key.toString());
-          if (s.contains('
-')) {
-            lines.add('$pad**$k:**
-$s');
+          if (s.contains('\n')) {
+            lines.add('$pad**$k:**\n$s');
           } else {
             lines.add('$pad**$k:** $s');
           }
         }
       }
-      return lines.join('
-');
+      return lines.join('\n');
     }
     return val.toString().trim();
   }

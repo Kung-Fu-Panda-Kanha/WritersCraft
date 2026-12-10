@@ -609,7 +609,11 @@ class AppState extends ChangeNotifier {
     final novel = NovelProject(
       title: imported.suggestedTitle,
       projectType: projectType,
-      author: _prefs.authorName,
+      author: (imported.suggestedAuthor != null &&
+              imported.suggestedAuthor!.trim().isNotEmpty)
+          ? imported.suggestedAuthor!.trim()
+          : _prefs.authorName,
+      synopsis: imported.suggestedSynopsis ?? '',
       genre: projectType.label,
       nodes: imported.nodes,
     );

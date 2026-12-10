@@ -1034,12 +1034,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _importDraftFile(BuildContext context) async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['txt', 'md', 'markdown', 'docx', 'epub', 'html', 'htm', 'rtf', 'pdf', 'png', 'jpg', 'jpeg', 'webp'],
+      allowedExtensions: ['txt', 'md', 'markdown', 'json', 'writerscraft', 'docx', 'epub', 'html', 'htm', 'rtf', 'pdf', 'png', 'jpg', 'jpeg', 'webp'],
     );
     final path = res?.files.single.path;
     if (path == null || !context.mounted) return;
     try {
       final type = _typeFilter ?? WritingProjectType.novel;
+      final lowPath = path.toLowerCase();
+      if (lowPath.endsWith('.writerscraft') || lowPath.endsWith('.novelcraft')) {
+        final restored = await appState.importExternalFile(path, projectType: type);
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              restored != null
+                  ? 'Imported "${restored.title}" from backup!'
+                  : 'Backup restored to your library.',
+            ),
+          ),
+        );
+        return;
+      }
       final imported = await DraftImportService.importFile(
         path,
         projectType: type,

@@ -8,10 +8,14 @@ import 'app_icon_service.dart';
 
 class ImportedDraftResult {
   final String suggestedTitle;
+  final String? suggestedAuthor;
+  final String? suggestedSynopsis;
   final List<StoryNode> nodes;
 
   const ImportedDraftResult({
     required this.suggestedTitle,
+    this.suggestedAuthor,
+    this.suggestedSynopsis,
     required this.nodes,
   });
 }
@@ -92,7 +96,16 @@ class DraftImportService {
     } else if (ext == 'pdf') {
       payload = await _extractPdfWithImages(file);
     } else {
-      payload = _ExtractedDocPayload(text: await file.readAsString());
+      final rawStr = await file.readAsString();
+      if (ext == 'json' || rawStr.trimLeft().startsWith('{')) {
+        final structured = _tryParseStructuredJson(
+          rawStr,
+          fallbackTitle: fallbackTitle,
+          projectType: projectType,
+        );
+        if (structured != null) return structured;
+      }
+      payload = _ExtractedDocPayload(text: rawStr);
     }
 
     final nodes = _splitIntoNodes(
@@ -588,5 +601,296 @@ class DraftImportService {
         centerAligned: projectType == WritingProjectType.poetry,
       );
     }).toList();
+  }
+
+  /// Parses hierarchical Writer's Craft JSON (e.g. `writers-craft-v6` with
+  /// `arcs` -> `subArcs` -> `chapters` -> `units`, or `nodes`/`children`) into
+  /// a nested StoryNode tree instead of dumping raw JSON text.
+  static ImportedDraftResult? _tryParseStructuredJson(
+    String rawText, {
+    required String fallbackTitle,
+    required WritingProjectType projectType,
+  }) {
+    try {
+      final decoded = jsonDecode(rawText);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      // Single NovelProject exported directly via NovelProject.toJson()
+      if (decoded['nodes'] is List && (decoded['nodes'] as List).isNotEmpty) {
+        final first = (decoded['nodes'] as List).first;
+        if (first is Map<String, dynamic> && first.containsKey('plainText')) {
+          final proj = NovelProject.fromJson(decoded);
+          return ImportedDraftResult(
+            suggestedTitle: proj.title.trim().isEmpty ? fallbackTitle : proj.title,
+            suggestedAuthor: proj.author,
+            suggestedSynopsis: proj.synopsis,
+            nodes: proj.nodes,
+          );
+        }
+      }
+
+      const rootChildKeys = [
+        'arcs',
+        'nodes',
+        'chapters',
+        'subArcs',
+        'sub_arcs',
+        'parts',
+        'sections',
+        'units',
+        'pages',
+        'children',
+      ];
+      List<dynamic>? rootList;
+      String? rootKey;
+      for (final k in rootChildKeys) {
+        if (decoded[k] is List && (decoded[k] as List).isNotEmpty) {
+          rootList = decoded[k] as List<dynamic>;
+          rootKey = k;
+          break;
+        }
+      }
+      if (rootList == null || rootKey == null) return null;
+
+      final title = (decoded['title'] ?? decoded['name'] ?? fallbackTitle)
+          .toString()
+          .trim();
+      final author = (decoded['author'] ?? '').toString().trim();
+      final synopsis =
+          (decoded['subtitle'] ?? decoded['synopsis'] ?? decoded['description'] ?? '')
+              .toString()
+              .trim();
+
+      final defaultRootType = _nodeTypeForKey(rootKey, depth: 0);
+      final nodes = <StoryNode>[];
+      for (int i = 0; i < rootList.length; i++) {
+        final item = rootList[i];
+        if (item is Map<String, dynamic>) {
+          nodes.add(_parseJsonNode(
+            item,
+            defaultType: defaultRootType,
+            depth: 0,
+            index: i + 1,
+            projectType: projectType,
+          ));
+        }
+      }
+      if (nodes.isEmpty) return null;
+
+      return ImportedDraftResult(
+        suggestedTitle: title.isEmpty ? fallbackTitle : title,
+        suggestedAuthor: author.isEmpty ? null : author,
+        suggestedSynopsis: synopsis.isEmpty ? null : synopsis,
+        nodes: nodes,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static NodeType _nodeTypeForKey(String key, {required int depth}) {
+    final k = key.toLowerCase();
+    if (k.contains('subarc') || k.contains('sub_arc') || k == 'part' || k == 'parts') {
+      return NodeType.subArc;
+    }
+    if (k.contains('arc')) return NodeType.arc;
+    if (k.contains('chapter')) return NodeType.chapter;
+    if (k.contains('unit') || k.contains('scene') || k.contains('page') || k.contains('section')) {
+      return NodeType.unit;
+    }
+    switch (depth) {
+      case 0:
+        return NodeType.arc;
+      case 1:
+        return NodeType.subArc;
+      case 2:
+        return NodeType.chapter;
+      default:
+        return NodeType.unit;
+    }
+  }
+
+  static NodeType _parseExplicitNodeType(dynamic raw, NodeType fallback) {
+    if (raw == null) return fallback;
+    final s = raw.toString().trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    if (s == 'arc') return NodeType.arc;
+    if (s == 'subarc' || s == 'part') return NodeType.subArc;
+    if (s == 'chapter') return NodeType.chapter;
+    if (s == 'unit' || s == 'scene' || s == 'page') return NodeType.unit;
+    return fallback;
+  }
+
+  static StoryNode _parseJsonNode(
+    Map<String, dynamic> map, {
+    required NodeType defaultType,
+    required int depth,
+    required int index,
+    required WritingProjectType projectType,
+  }) {
+    final nodeType = _parseExplicitNodeType(
+      map['type'] ?? map['level'] ?? map['nodeType'],
+      defaultType,
+    );
+    final title = (map['title'] ??
+            map['name'] ??
+            map['heading'] ??
+            '${nodeType.label} $index')
+        .toString()
+        .trim();
+
+    // Recursively extract child nodes from any nested hierarchy list
+    const childKeys = [
+      'subArcs',
+      'sub_arcs',
+      'chapters',
+      'units',
+      'scenes',
+      'pages',
+      'sections',
+      'children',
+      'nodes',
+    ];
+    final children = <StoryNode>[];
+    final consumedKeys = <String>{
+      'id',
+      'type',
+      'level',
+      'nodeType',
+      'title',
+      'name',
+      'heading',
+      'pov',
+      'povCharacter',
+      'setting',
+      'status',
+      'notes',
+      'isExpanded',
+    };
+
+    for (final ck in childKeys) {
+      final val = map[ck];
+      if (val is List) {
+        consumedKeys.add(ck);
+        final childType = _nodeTypeForKey(ck, depth: depth + 1);
+        for (int i = 0; i < val.length; i++) {
+          final c = val[i];
+          if (c is Map<String, dynamic>) {
+            children.add(_parseJsonNode(
+              c,
+              defaultType: childType,
+              depth: depth + 1,
+              index: i + 1,
+              projectType: projectType,
+            ));
+          } else if (c != null && c.toString().trim().isNotEmpty) {
+            children.add(StoryNode(
+              type: childType,
+              title: '${childType.label} ${i + 1}',
+              plainText: c.toString().trim(),
+            ));
+          }
+        }
+      }
+    }
+
+    // Build readable body text from primary text keys + any extra structured fields
+    final bodyBuf = StringBuffer();
+    const primaryTextKeys = [
+      'plainText',
+      'content',
+      'text',
+      'body',
+      'markdown',
+      'subtitle',
+      'summary',
+      'description',
+      'overview',
+    ];
+    for (final pk in primaryTextKeys) {
+      if (map.containsKey(pk)) {
+        consumedKeys.add(pk);
+        final formatted = _formatJsonValue(map[pk]);
+        if (formatted.isNotEmpty) {
+          if (bodyBuf.isNotEmpty) bodyBuf.writeln('
+');
+          bodyBuf.write(formatted);
+        }
+      }
+    }
+
+    // Include any remaining domain-specific fields (e.g. builds, arcana, tips, combos)
+    for (final entry in map.entries) {
+      if (consumedKeys.contains(entry.key)) continue;
+      final formatted = _formatJsonValue(entry.value);
+      if (formatted.isEmpty) continue;
+      final label = _humanizeKey(entry.key);
+      if (bodyBuf.isNotEmpty) bodyBuf.writeln('
+');
+      if (formatted.contains('
+')) {
+        bodyBuf.writeln('## $label');
+        bodyBuf.write(formatted);
+      } else {
+        bodyBuf.write('**$label:** $formatted');
+      }
+    }
+
+    return StoryNode(
+      type: nodeType,
+      title: title.isEmpty ? '${nodeType.label} $index' : title,
+      plainText: bodyBuf.toString().trim(),
+      povCharacter: (map['povCharacter'] ?? map['pov'] ?? '').toString().trim(),
+      setting: (map['setting'] ?? '').toString().trim(),
+      notes: (map['notes'] ?? '').toString().trim(),
+      isExpanded: true,
+      centerAligned: projectType == WritingProjectType.poetry,
+      children: children,
+    );
+  }
+
+  static String _formatJsonValue(dynamic val, {int indent = 0}) {
+    if (val == null) return '';
+    if (val is String) return val.trim();
+    if (val is num || val is bool) return val.toString();
+    final pad = '  ' * indent;
+    if (val is List) {
+      final lines = <String>[];
+      for (final item in val) {
+        final s = _formatJsonValue(item, indent: indent + 1);
+        if (s.isNotEmpty) {
+          lines.add('$pad- $s');
+        }
+      }
+      return lines.join('
+');
+    }
+    if (val is Map) {
+      final lines = <String>[];
+      for (final e in val.entries) {
+        final s = _formatJsonValue(e.value, indent: indent + 1);
+        if (s.isNotEmpty) {
+          final k = _humanizeKey(e.key.toString());
+          if (s.contains('
+')) {
+            lines.add('$pad**$k:**
+$s');
+          } else {
+            lines.add('$pad**$k:** $s');
+          }
+        }
+      }
+      return lines.join('
+');
+    }
+    return val.toString().trim();
+  }
+
+  static String _humanizeKey(String raw) {
+    final spaced = raw
+        .replaceAll('_', ' ')
+        .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+        .trim();
+    if (spaced.isEmpty) return raw;
+    return spaced[0].toUpperCase() + spaced.substring(1);
   }
 }

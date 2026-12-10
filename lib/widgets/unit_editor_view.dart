@@ -2205,7 +2205,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                                   const SizedBox(height: 4),
                                   InkWell(
                                     borderRadius: BorderRadius.circular(8),
-                                    onTap: () => _promptAddSubPage(context, node),
+                                    onTap: () => _promptAddSubPage(context, node, node.suggestedChildTypes.first),
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 7,

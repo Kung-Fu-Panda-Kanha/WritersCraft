@@ -297,7 +297,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                   ),
             // Refined Matte Obsidian Floating Dock (auto-hides in Zen Mode & while typing!)
-            ),
             bottomNavigationBar: (isDesktop || keyboardOpen || isZen)
                 ? null
                 : SafeArea(
@@ -554,6 +553,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                   ),
               ],
+              ),
             ),
           );
         },

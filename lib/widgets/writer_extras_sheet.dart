@@ -13,7 +13,7 @@ import '../state/app_state.dart';
 /// 1) Plot Timeline (persisted chronological story milestones)
 /// 2) Quick Idea Scratchpad (global instant capture tray)
 /// 3) Prose Analyzer (overused word detector, dialogue %, book-length & print page estimator)
-/// 4) Portable `.novelcraft` Full Backup Export/Import
+/// 4) Portable `.writerscraft` Full Backup Export/Import
 class WriterExtrasSheet extends StatefulWidget {
   final AppState appState;
   final int initialTab;
@@ -150,8 +150,8 @@ class _WriterExtrasSheetState extends State<WriterExtrasSheet> {
       String? saved;
       try {
         saved = await FilePicker.platform.saveFile(
-          dialogTitle: 'Save Portable NovelCraft Backup',
-          fileName: 'NovelCraft_Backup.novelcraft',
+          dialogTitle: "Save Portable Writer's Craft Backup",
+          fileName: 'WritersCraft_Backup.writerscraft',
           bytes: u8,
         );
       } catch (_) {}
@@ -162,7 +162,7 @@ class _WriterExtrasSheetState extends State<WriterExtrasSheet> {
         );
         if (!await outDir.exists()) await outDir.create(recursive: true);
         final f =
-            File('${outDir.path}${Platform.pathSeparator}NovelCraft_Backup.novelcraft');
+            File('${outDir.path}${Platform.pathSeparator}WritersCraft_Backup.writerscraft');
         await f.writeAsBytes(u8, flush: true);
         saved = f.path;
       }
@@ -381,7 +381,7 @@ class _WriterExtrasSheetState extends State<WriterExtrasSheet> {
                             onPressed: _exportPortableBackup,
                             icon: const Icon(Icons.archive_outlined, size: 17),
                             label: const Text(
-                                'Export Portable .novelcraft Full Backup'),
+                                'Export Portable .writerscraft Full Backup'),
                           ),
                         ]
                       : [

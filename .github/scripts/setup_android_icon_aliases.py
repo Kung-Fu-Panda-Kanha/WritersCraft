@@ -208,6 +208,12 @@ def patch_manifest(pkg: str):
                 <data android:mimeType="text/x-markdown" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -223,6 +229,16 @@ def patch_manifest(pkg: str):
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\..*\\.txt" />
                 <data android:pathPattern=".*\\.docx" />
+                <data android:pathPattern=".*\\.epub" />
+                <data android:pathPattern=".*\\.html" />
+                <data android:pathPattern=".*\\.htm" />
+                <data android:pathPattern=".*\\.rtf" />
+                <data android:pathPattern=".*\\.json" />
+                <data android:pathPattern=".*\\.pdf" />
+                <data android:pathPattern=".*\\..*\\.pdf" />
+                <data android:pathPattern=".*\\.writerscraft" />
+                <data android:pathPattern=".*\\..*\\.writerscraft" />
+                <data android:pathPattern=".*\\.novelcraft" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -231,6 +247,12 @@ def patch_manifest(pkg: str):
                 <data android:mimeType="text/x-markdown" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>"""
     assert "</activity>" in xml
@@ -348,7 +370,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.app.Activity
 import android.graphics.drawable.Icon
 import android.net.Uri
@@ -453,11 +480,20 @@ class MainActivity : FlutterActivity() {{
 
             val lower = safeName.lowercase()
             if (!lower.endsWith(".md") && !lower.endsWith(".markdown") &&
-                !lower.endsWith(".txt") && !lower.endsWith(".docx")) {{
+                !lower.endsWith(".txt") && !lower.endsWith(".docx") &&
+                !lower.endsWith(".epub") && !lower.endsWith(".html") &&
+                !lower.endsWith(".htm") && !lower.endsWith(".rtf") &&
+                !lower.endsWith(".json") && !lower.endsWith(".pdf") &&
+                !lower.endsWith(".writerscraft") && !lower.endsWith(".novelcraft")) {{
                 val mime = (contentResolver.getType(uri) ?: intentMime ?: "").lowercase()
                 safeName += when {{
                     mime.contains("markdown") -> ".md"
                     mime.contains("wordprocessingml") -> ".docx"
+                    mime.contains("epub") -> ".epub"
+                    mime.contains("html") -> ".html"
+                    mime.contains("rtf") -> ".rtf"
+                    mime.contains("json") -> ".json"
+                    mime.contains("pdf") -> ".pdf"
                     else -> ".txt"
                 }}
             }}
@@ -614,6 +650,47 @@ class MainActivity : FlutterActivity() {{
                         val path = pendingIncomingFilePath
                         pendingIncomingFilePath = null
                         result.success(path)
+                    }}
+                    "renderPdfPages" -> {{
+                        val pdfPath = call.argument<String>("pdfPath")
+                        val outputDir = call.argument<String>("outputDir")
+                        val maxPages = call.argument<Int>("maxPages") ?: 15
+                        if (pdfPath == null || outputDir == null) {{
+                            result.success(emptyList<String>())
+                            return@setMethodCallHandler
+                        }}
+                        Thread {{
+                            val paths = mutableListOf<String>()
+                            try {{
+                                val outFolder = File(outputDir)
+                                outFolder.mkdirs()
+                                val pfd = ParcelFileDescriptor.open(File(pdfPath), ParcelFileDescriptor.MODE_READ_ONLY)
+                                val renderer = PdfRenderer(pfd)
+                                val count = minOf(renderer.pageCount, maxPages)
+                                for (idx in 0 until count) {{
+                                    val page = renderer.openPage(idx)
+                                    val scale = if (page.width > 0) (1080f / page.width.toFloat()).coerceIn(1f, 2f) else 1.5f
+                                    val w = (page.width * scale).toInt().coerceAtLeast(1)
+                                    val h = (page.height * scale).toInt().coerceAtLeast(1)
+                                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                    val canvas = Canvas(bmp)
+                                    canvas.drawColor(Color.WHITE)
+                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    page.close()
+                                    val outFile = File(outFolder, "pdf_page_${{idx + 1}}.png")
+                                    FileOutputStream(outFile).use {{ fos ->
+                                        bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                                    }}
+                                    bmp.recycle()
+                                    paths.add(outFile.absolutePath)
+                                }}
+                                renderer.close()
+                                pfd.close()
+                            }} catch (_: Exception) {{}}
+                            runOnUiThread {{
+                                result.success(paths)
+                            }}
+                        }}.start()
                     }}
                     else -> result.notImplemented()
                 }}

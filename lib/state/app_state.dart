@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/novel_models.dart';
@@ -626,6 +627,48 @@ class AppState extends ChangeNotifier {
     WritingProjectType projectType = WritingProjectType.novel,
   }) async {
     try {
+      final low = filePath.toLowerCase();
+      if (low.endsWith('.json') ||
+          low.endsWith('.writerscraft') ||
+          low.endsWith('.novelcraft')) {
+        String? raw;
+        final fileBytes = await File(filePath).readAsBytes();
+        // Support ZIP-packaged .writerscraft/.novelcraft backups containing library.json
+        if (fileBytes.length >= 2 && fileBytes[0] == 0x50 && fileBytes[1] == 0x4B) {
+          final arch = ZipDecoder().decodeBytes(fileBytes);
+          for (final entry in arch) {
+            if (entry.isFile && entry.name.toLowerCase().endsWith('.json')) {
+              raw = utf8.decode(entry.content as List<int>, allowMalformed: true);
+              break;
+            }
+          }
+        } else {
+          raw = utf8.decode(fileBytes, allowMalformed: true);
+        }
+        final bundle = raw != null
+            ? GoogleDriveBackupService.parseBackupPayload(raw)
+            : null;
+        if (bundle != null && bundle.novels.isNotEmpty) {
+          if (_isLocalStarterOnly()) {
+            await _applyBackupBundle(bundle, 'Local Backup File');
+          } else {
+            // Merge any new or newer works from the opened backup file
+            final byId = <String, NovelProject>{for (final n in _novels) n.id: n};
+            for (final incoming in bundle.novels) {
+              if (!byId.containsKey(incoming.id)) {
+                _novels.insert(0, incoming);
+              }
+            }
+            await _storage.saveLibrary(_novels);
+            notifyListeners();
+          }
+          if (_novels.isNotEmpty) {
+            openNovel(_novels.first.id);
+            return _novels.first;
+          }
+          return null;
+        }
+      }
       final imported = await DraftImportService.importFile(
         filePath,
         projectType: projectType,

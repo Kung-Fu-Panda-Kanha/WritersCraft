@@ -160,4 +160,23 @@ class AppIconService {
       }
     });
   }
+
+  /// Renders pages of a PDF to PNG files via Android's native PdfRenderer.
+  static Future<List<String>> renderPdfPages(
+    String pdfPath,
+    String outputDir, {
+    int maxPages = 15,
+  }) async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final res = await _channel.invokeMethod<List<dynamic>>('renderPdfPages', {
+        'pdfPath': pdfPath,
+        'outputDir': outputDir,
+        'maxPages': maxPages,
+      });
+      return (res ?? const []).map((e) => e.toString()).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
 }

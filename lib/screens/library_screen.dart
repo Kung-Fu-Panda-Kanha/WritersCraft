@@ -1034,7 +1034,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _importDraftFile(BuildContext context) async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['txt', 'md', 'docx'],
+      allowedExtensions: ['txt', 'md', 'markdown', 'docx', 'epub', 'html', 'htm', 'rtf', 'pdf', 'png', 'jpg', 'jpeg', 'webp'],
     );
     final path = res?.files.single.path;
     if (path == null || !context.mounted) return;

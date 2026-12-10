@@ -1527,6 +1527,31 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                 },
               ),
               _MoreToolTile(
+                icon: Icons.auto_fix_high_rounded,
+                label: 'Format Markdown (* / #) to Rich Text',
+                subtitle: 'Converts **bold**, *italic*, ### headings & bullets across this work',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  final formatted = widget.appState.formatMarkdownInNovel(novel);
+                  _bodyController.loadDocument(
+                    newText: node.plainText,
+                    newSpans: node.spans,
+                    fontPreset: node.fontPreset,
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          formatted > 0
+                              ? 'Formatted Markdown into rich text on $formatted ${formatted == 1 ? 'page' : 'pages'}!'
+                              : 'No raw Markdown symbols found in this work.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              _MoreToolTile(
                 icon: Icons.ios_share_rounded,
                 label: 'Export Chapter as .md',
                 subtitle: 'Share or save this page as a clean Markdown file',

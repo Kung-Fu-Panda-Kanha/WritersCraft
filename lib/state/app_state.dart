@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import '../services/google_drive_backup_service.dart';
 import '../services/app_icon_service.dart';
 import '../services/draft_import_service.dart';
+import '../services/markdown_rich_text_converter.dart';
 import '../services/studio_audio_service.dart';
 import '../services/studio_tts_service.dart';
 import '../theme/app_theme.dart';
@@ -870,6 +871,31 @@ class AppState extends ChangeNotifier {
     _typingNotifyDebounce = Timer(const Duration(milliseconds: 650), () {
       notifyListeners();
     });
+  }
+
+  /// Converts raw Markdown (*, **, ###, >) across all pages of a project
+  /// into native rich-text StyleSpans (returns count of pages formatted).
+  int formatMarkdownInNovel(NovelProject novel) {
+    int count = 0;
+    void walk(List<StoryNode> list) {
+      for (final n in list) {
+        if (MarkdownRichTextConverter.containsMarkdownSyntax(n.plainText)) {
+          final converted = MarkdownRichTextConverter.convert(n.plainText);
+          n.plainText = converted.plainText;
+          n.spans = converted.spans;
+          n.updatedAt = DateTime.now();
+          count++;
+        }
+        if (n.children.isNotEmpty) walk(n.children);
+      }
+    }
+    walk(novel.nodes);
+    if (count > 0) {
+      novel.updatedAt = DateTime.now();
+      _scheduleSave();
+      notifyListeners();
+    }
+    return count;
   }
 
   void updateNodeStoryBeat(StoryNode node, String beat) {

@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/novel_models.dart';
 import 'app_icon_service.dart';
+import 'markdown_rich_text_converter.dart';
 
 class ImportedDraftResult {
   final String suggestedTitle;
@@ -593,10 +594,12 @@ class DraftImportService {
           nodeIlls.add(illById[id]!);
         }
       }
+      final converted = MarkdownRichTextConverter.convert(bodyText);
       return StoryNode(
         type: NodeType.chapter,
         title: sec.$1.isEmpty ? fallbackTitle : sec.$1,
-        plainText: bodyText,
+        plainText: converted.plainText,
+        spans: converted.spans,
         illustrations: nodeIlls,
         centerAligned: projectType == WritingProjectType.poetry,
       );
@@ -832,10 +835,12 @@ class DraftImportService {
       }
     }
 
+    final converted = MarkdownRichTextConverter.convert(bodyBuf.toString().trim());
     return StoryNode(
       type: nodeType,
       title: title.isEmpty ? '${nodeType.label} $index' : title,
-      plainText: bodyBuf.toString().trim(),
+      plainText: converted.plainText,
+      spans: converted.spans,
       povCharacter: (map['povCharacter'] ?? map['pov'] ?? '').toString().trim(),
       setting: (map['setting'] ?? '').toString().trim(),
       notes: (map['notes'] ?? '').toString().trim(),

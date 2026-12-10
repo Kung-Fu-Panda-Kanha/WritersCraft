@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../models/novel_models.dart';
+import '../services/markdown_rich_text_converter.dart';
 import '../services/studio_audio_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -324,13 +325,20 @@ class _BookReaderViewState extends State<BookReaderView> {
 
     int lastEnd = 0;
     for (final m in inlineImageTokenRegex.allMatches(page.plainText)) {
-      final chunk = page.plainText.substring(lastEnd, m.start).trim();
+      final rawChunk = page.plainText.substring(lastEnd, m.start);
+      final leadTrim = rawChunk.length - rawChunk.trimLeft().length;
+      final chunk = rawChunk.trim();
       if (chunk.isNotEmpty) {
         widgets.add(
-          SelectableText(
-            chunk,
+          SelectableText.rich(
+            MarkdownRichTextConverter.buildRichTextSpan(
+              chunk: chunk,
+              chunkOffsetInPage: lastEnd + leadTrim,
+              pageSpans: page.spans,
+              baseStyle: textStyle,
+              accentColor: Color(page.accentColorValue),
+            ),
             textAlign: _justify ? TextAlign.justify : TextAlign.left,
-            style: textStyle,
           ),
         );
       }
@@ -342,13 +350,20 @@ class _BookReaderViewState extends State<BookReaderView> {
       lastEnd = m.end;
     }
 
-    final tail = page.plainText.substring(lastEnd).trim();
+    final rawTail = page.plainText.substring(lastEnd);
+    final tailLeadTrim = rawTail.length - rawTail.trimLeft().length;
+    final tail = rawTail.trim();
     if (tail.isNotEmpty) {
       widgets.add(
-        SelectableText(
-          tail,
+        SelectableText.rich(
+          MarkdownRichTextConverter.buildRichTextSpan(
+            chunk: tail,
+            chunkOffsetInPage: lastEnd + tailLeadTrim,
+            pageSpans: page.spans,
+            baseStyle: textStyle,
+            accentColor: Color(page.accentColorValue),
+          ),
           textAlign: _justify ? TextAlign.justify : TextAlign.left,
-          style: textStyle,
         ),
       );
     }

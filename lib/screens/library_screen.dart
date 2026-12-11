@@ -10,6 +10,7 @@ import '../widgets/book_publish_sheet.dart';
 import '../widgets/music_library_page.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/app_icon_service.dart';
+import '../services/app_update_service.dart';
 import '../services/draft_import_service.dart';
 import '../widgets/author_profile_sheet.dart';
 import '../widgets/global_search_sheet.dart';
@@ -28,6 +29,25 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen> {
   final PageController _pageController = PageController();
   int _homeTab = 0; // 0 = Works, 1 = Design, 2 = Music
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupUpdateFlow());
+  }
+
+  Future<void> _runStartupUpdateFlow() async {
+    if (!mounted) return;
+    if (appState.prefs.lastSeenAppVersion != AppUpdateService.currentVersion) {
+      appState.markAppVersionSeen(AppUpdateService.currentVersion);
+      await AppUpdateService.showWhatsNewSheet(context);
+    }
+    if (!mounted) return;
+    final update = await AppUpdateService.checkForUpdate();
+    if (update != null && mounted) {
+      await AppUpdateService.showUpdateDialog(context, update);
+    }
+  }
 
   @override
   void dispose() {

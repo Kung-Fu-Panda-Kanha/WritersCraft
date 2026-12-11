@@ -105,6 +105,7 @@ class StudioPreferences {
   String preferredAiModel;
   List<Map<String, String>> customSlashCommands;
   bool quietEditorialMode;
+  String lastSeenAppVersion;
 
   StudioPreferences({
     this.themePreset = AppThemePreset.obsidian,
@@ -153,6 +154,7 @@ class StudioPreferences {
     this.preferredAiModel = '',
     List<Map<String, String>>? customSlashCommands,
     this.quietEditorialMode = false,
+    this.lastSeenAppVersion = '',
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
         customSlashCommands = customSlashCommands ?? [],
         soundtracks = soundtracks ?? <SoundtrackItem>[],
@@ -205,6 +207,7 @@ class StudioPreferences {
         'preferredAiModel': preferredAiModel,
         'customSlashCommands': customSlashCommands,
         'quietEditorialMode': quietEditorialMode,
+        'lastSeenAppVersion': lastSeenAppVersion,
       };
 
   factory StudioPreferences.fromJson(Map<String, dynamic> json) {
@@ -272,6 +275,7 @@ class StudioPreferences {
           .where((m) => m['command']!.isNotEmpty)
           .toList(),
       quietEditorialMode: json['quietEditorialMode'] == true,
+      lastSeenAppVersion: json['lastSeenAppVersion'] as String? ?? '',
     );
   }
 }

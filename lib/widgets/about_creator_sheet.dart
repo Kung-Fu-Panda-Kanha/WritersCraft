@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/app_update_service.dart';
 import '../state/app_state.dart';
 
 /// Subtle, unobtrusive About & Creator Trademark sheet for NovelCraft™
@@ -96,7 +97,7 @@ class AboutCreatorSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Version 1.0 · © 2026 $creatorPenName. All rights reserved.',
+                  'Version ${AppUpdateService.currentVersion} · © 2026 $creatorPenName. All rights reserved.',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: colorScheme.onSurface.withOpacity(0.6),
@@ -106,6 +107,36 @@ class AboutCreatorSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.system_update_rounded, color: colorScheme.primary),
+              title: const Text('Check for Updates',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text(
+                'Installed v${AppUpdateService.currentVersion} · Checks GitHub Releases',
+              ),
+              trailing: const Icon(Icons.refresh_rounded, size: 17),
+              onTap: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final info = await AppUpdateService.checkForUpdate(force: true);
+                if (!context.mounted) return;
+                if (info != null) {
+                  Navigator.pop(context);
+                  await AppUpdateService.showUpdateDialog(context, info);
+                } else {
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        "You're on the latest version (v${AppUpdateService.currentVersion})",
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(

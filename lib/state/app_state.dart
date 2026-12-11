@@ -354,6 +354,12 @@ class AppState extends ChangeNotifier {
     syncHomeWidget();
   }
 
+  void markAppVersionSeen(String version) {
+    if (_prefs.lastSeenAppVersion == version) return;
+    _prefs.lastSeenAppVersion = version;
+    _storage.savePreferences(_prefs);
+  }
+
   void setThemePreset(AppThemePreset preset) {
     _prefs.themePreset = preset;
     _prefs.accentColorValue = preset.defaultAccentHex;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/novel_models.dart';
+import '../theme/app_theme.dart';
 
 class RichTextConversionResult {
   final String plainText;
@@ -205,6 +206,8 @@ class MarkdownRichTextConverter {
     required List<StyleSpan> pageSpans,
     required TextStyle baseStyle,
     required Color accentColor,
+    Brightness brightness = Brightness.dark,
+    bool indentParagraphs = false,
   }) {
     // If the chunk still contains raw Markdown and has no spans covering it,
     // convert it on the fly for clean Book Reader display.
@@ -231,7 +234,10 @@ class MarkdownRichTextConverter {
     }
 
     if (spans.isEmpty) {
-      return TextSpan(text: text, style: baseStyle);
+      final display = indentParagraphs
+          ? text.split('\n').map((l) => l.trim().isEmpty || l.trimLeft().startsWith('•') ? l : '\u2003$l').join('\n')
+          : text;
+      return TextSpan(text: display, style: baseStyle);
     }
 
     // Collect boundary points to build non-overlapping styled segments
@@ -252,6 +258,8 @@ class MarkdownRichTextConverter {
       bool underline = false;
       bool strike = false;
       int heading = 0;
+      int? textColorVal;
+      int? highlightVal;
       for (final s in spans) {
         if (s.start <= a && s.end >= b) {
           if (s.bold) bold = true;
@@ -259,34 +267,62 @@ class MarkdownRichTextConverter {
           if (s.underline) underline = true;
           if (s.strikethrough) strike = true;
           if (s.headingLevel > heading) heading = s.headingLevel;
+          if (s.textColorValue != null) textColorVal = s.textColorValue;
+          if (s.highlightColorValue != null) highlightVal = s.highlightColorValue;
         }
       }
       final baseSize = baseStyle.fontSize ?? 16.0;
       double size = baseSize;
       Color? color = baseStyle.color;
+      double? letterSpacing = baseStyle.letterSpacing;
+      double? lineHeight = baseStyle.height;
+      FontWeight? weight = bold ? FontWeight.w700 : baseStyle.fontWeight;
+
       if (heading == 1) {
-        size = baseSize + 6;
-        bold = true;
+        size = (baseSize * 1.62).clamp(24.0, 34.0);
+        weight = FontWeight.w800;
+        letterSpacing = -0.5;
+        lineHeight = 1.35;
         color = accentColor;
       } else if (heading == 2) {
-        size = baseSize + 4;
-        bold = true;
+        size = (baseSize * 1.32).clamp(20.0, 28.0);
+        weight = FontWeight.w700;
+        letterSpacing = -0.2;
+        lineHeight = 1.45;
+        color = Color.lerp(baseStyle.color, accentColor, 0.45);
       } else if (heading == 3) {
-        size = baseSize + 2;
-        bold = true;
+        size = (baseSize * 1.12).clamp(17.5, 23.0);
+        weight = FontWeight.w700;
+        letterSpacing = 0.35;
+        lineHeight = 1.55;
+        color = (baseStyle.color ?? accentColor).withOpacity(0.88);
+      }
+
+      if (textColorVal != null) {
+        color = AppTheme.adaptiveInkColor(textColorVal, brightness);
       }
 
       final decorations = <TextDecoration>[];
       if (underline) decorations.add(TextDecoration.underline);
       if (strike) decorations.add(TextDecoration.lineThrough);
 
+      var segText = text.substring(a, b);
+      if (indentParagraphs && heading == 0 && (a == 0 || text[a - 1] == '\n')) {
+        if (segText.trimLeft().isNotEmpty && !segText.trimLeft().startsWith('•')) {
+          segText = '\u2003$segText';
+        }
+      }
+
       children.add(TextSpan(
-        text: text.substring(a, b),
+        text: segText,
         style: baseStyle.copyWith(
           fontSize: size,
-          fontWeight: bold ? FontWeight.w800 : baseStyle.fontWeight,
+          fontWeight: weight,
+          letterSpacing: letterSpacing,
+          height: lineHeight,
           fontStyle: italic ? FontStyle.italic : baseStyle.fontStyle,
           color: color,
+          backgroundColor: highlightVal != null ? Color(highlightVal) : null,
           decoration: decorations.isEmpty
               ? null
               : TextDecoration.combine(decorations),

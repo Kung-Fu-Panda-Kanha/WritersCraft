@@ -12,7 +12,11 @@ class PageStyleSheet {
   static const List<(String, String, String)> _fontOptions = [
     ('system', 'System', 'Aa'),
     ('serif', 'Serif', 'Aa'),
+    ('garamond', 'Book', 'Aa'),
+    ('editorial', 'Editorial', 'Aa'),
     ('sans', 'Sans', 'Aa'),
+    ('condensed', 'Display', 'Aa'),
+    ('calligraphy', 'Script', 'Aa'),
     ('mono', 'Mono', 'Aa'),
   ];
 

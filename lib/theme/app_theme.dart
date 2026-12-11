@@ -328,9 +328,68 @@ class AppTheme {
     );
   }
 
+  /// Curated literary font presets available across Editor, Titles, and Book View.
+  static const List<(String, String)> fontPresets = [
+    ('system', 'System'),
+    ('serif', 'Literary Serif'),
+    ('garamond', 'Classic Book'),
+    ('editorial', 'Editorial Serif'),
+    ('sans', 'Modern Sans'),
+    ('condensed', 'Display Sans'),
+    ('calligraphy', 'Poetic Script'),
+    ('mono', 'Typewriter'),
+  ];
+
+  static String fontPresetLabel(String preset) {
+    for (final item in fontPresets) {
+      if (item.$1 == preset) return item.$2;
+    }
+    return preset.isEmpty ? 'System' : preset[0].toUpperCase() + preset.substring(1);
+  }
+
+  /// Adapts a chosen literary ink color so it remains crisp and legible on both
+  /// light paper themes and dark obsidian themes.
+  static Color adaptiveInkColor(int colorValue, Brightness brightness) {
+    final base = Color(colorValue);
+    final hsl = HSLColor.fromColor(base);
+    if (brightness == Brightness.dark && hsl.lightness < 0.62) {
+      return hsl.withLightness(0.68).withSaturation((hsl.saturation * 0.92).clamp(0.0, 1.0)).toColor();
+    }
+    if (brightness == Brightness.light && hsl.lightness > 0.48) {
+      return hsl.withLightness(0.38).toColor();
+    }
+    return base;
+  }
+
   /// Cross-platform font fallback stack for multi-script Unicode rendering.
   static List<String> fontFallbacksForPreset(String preset) {
     switch (preset) {
+      case 'garamond':
+        return const [
+          'EB Garamond',
+          'Garamond',
+          'Palatino',
+          'Baskerville',
+          'Georgia',
+          'Noto Serif',
+          'Noto Serif Devanagari',
+          'Noto Serif Oriya',
+          'Noto Serif Bengali',
+          'serif',
+        ];
+      case 'editorial':
+        return const [
+          'Literata',
+          'Merriweather',
+          'Lora',
+          'Bookerly',
+          'Georgia',
+          'Noto Serif',
+          'Noto Serif Devanagari',
+          'Noto Serif Oriya',
+          'Noto Serif Bengali',
+          'serif',
+        ];
       case 'serif':
         return const [
           'Georgia',
@@ -340,6 +399,25 @@ class AppTheme {
           'Noto Serif Bengali',
           'Noto Naskh Arabic',
           'Noto Serif CJK SC',
+          'serif',
+        ];
+      case 'condensed':
+        return const [
+          'sans-serif-condensed',
+          'Roboto Condensed',
+          'Arial Narrow',
+          'Noto Sans',
+          'Noto Sans Devanagari',
+          'Noto Sans Oriya',
+          'sans-serif',
+        ];
+      case 'calligraphy':
+        return const [
+          'cursive',
+          'Snell Roundhand',
+          'Apple Chancery',
+          'Georgia',
+          'Noto Serif',
           'serif',
         ];
       case 'mono':
@@ -387,8 +465,14 @@ class AppTheme {
 
   static String? primaryFontFamilyForPreset(String preset) {
     switch (preset) {
+      case 'garamond':
+      case 'editorial':
       case 'serif':
         return 'serif';
+      case 'condensed':
+        return 'sans-serif-condensed';
+      case 'calligraphy':
+        return 'cursive';
       case 'mono':
         return 'monospace';
       case 'sans':

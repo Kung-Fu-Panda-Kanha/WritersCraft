@@ -46,6 +46,7 @@ class AppState extends ChangeNotifier {
   bool _isLoading = true;
   String? _activeNovelId;
   String? _activeNodeId;
+  final List<String> _nodeHistory = [];
   String _searchQuery = '';
   bool _focusMode = false;
   bool _showInspector = true;
@@ -473,6 +474,7 @@ class AppState extends ChangeNotifier {
   void openNovel(String novelId) {
     _activeNovelId = novelId;
     _searchQuery = '';
+    _nodeHistory.clear();
     _activeNodeId = _findFirstEditableNodeId(activeNovel);
     notifyListeners();
   }
@@ -484,6 +486,7 @@ class AppState extends ChangeNotifier {
     }
     _activeNovelId = null;
     _activeNodeId = null;
+    _nodeHistory.clear();
     _focusMode = false;
     notifyListeners();
   }
@@ -505,6 +508,7 @@ class AppState extends ChangeNotifier {
     if (idx < 0) return false;
     final nextIdx = idx + delta;
     if (nextIdx < 0 || nextIdx >= flat.length) return false;
+    _pushNodeHistory(_activeNodeId);
     _activeNodeId = flat[nextIdx].id;
     notifyListeners();
     return true;
@@ -551,10 +555,52 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _pushNodeHistory(String? previousId) {
+    if (previousId == null) return;
+    if (_nodeHistory.isEmpty || _nodeHistory.last != previousId) {
+      _nodeHistory.add(previousId);
+      if (_nodeHistory.length > 50) {
+        _nodeHistory.removeAt(0);
+      }
+    }
+  }
+
+  bool _nodeExistsInTree(List<StoryNode> nodes, String targetId) {
+    for (final n in nodes) {
+      if (n.id == targetId) return true;
+      if (_nodeExistsInTree(n.children, targetId)) return true;
+    }
+    return false;
+  }
+
   void selectNode(String nodeId) {
     if (_activeNodeId == nodeId) return;
+    _pushNodeHistory(_activeNodeId);
     _activeNodeId = nodeId;
     notifyListeners();
+  }
+
+  /// Navigates to the previous visited page or climbs up one hierarchy level
+  /// (Unit -> Chapter -> Sub-Arc -> Arc) inside the active work.
+  /// Returns true if navigation occurred, or false when ready to exit to Library.
+  bool navigateBackInNovel() {
+    final novel = activeNovel;
+    if (novel == null) return false;
+    while (_nodeHistory.isNotEmpty) {
+      final prevId = _nodeHistory.removeLast();
+      if (prevId != _activeNodeId && _nodeExistsInTree(novel.nodes, prevId)) {
+        _activeNodeId = prevId;
+        notifyListeners();
+        return true;
+      }
+    }
+    final path = activeNodePath;
+    if (path != null && path.trail.length > 1) {
+      _activeNodeId = path.trail[path.trail.length - 2].id;
+      notifyListeners();
+      return true;
+    }
+    return false;
   }
 
   NovelProject createNovel({

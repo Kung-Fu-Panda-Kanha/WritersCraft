@@ -53,12 +53,18 @@ class BookReaderView extends StatefulWidget {
 }
 
 class _BookReaderViewState extends State<BookReaderView> {
-  final PageController _pageController = PageController();
+  static final Map<String, int> _savedPageByNovel = {};
+  late final PageController _pageController;
   final FlutterTts _tts = FlutterTts();
   int _pageIndex = 0;
-  _EpubPaper _paper = _EpubPaper.amoled;
+  bool _useAppTheme = true;
+  bool _immersiveChrome = false;
+  _EpubPaper _paper = _EpubPaper.cream;
   double _fontSize = 17.5;
-  bool _serif = true;
+  double _lineHeight = 1.85;
+  String _bookFontPreset = 'editorial';
+  bool _dropCap = true;
+  bool _indentParagraphs = false;
   bool _justify = true;
   bool _showAa = false;
   bool _isSpeaking = false;
@@ -68,6 +74,9 @@ class _BookReaderViewState extends State<BookReaderView> {
   @override
   void initState() {
     super.initState();
+    final nid = widget.appState.activeNovel?.id;
+    _pageIndex = nid != null ? (_savedPageByNovel[nid] ?? 0) : 0;
+    _pageController = PageController(initialPage: _pageIndex);
     if (!Platform.isLinux) {
       _tts.setCompletionHandler(() {
         if (mounted) setState(() => _isSpeaking = false);
@@ -274,13 +283,15 @@ class _BookReaderViewState extends State<BookReaderView> {
   ) {
     final widgets = <Widget>[];
     final usedIds = <String>{};
+    final brightness = fg.computeLuminance() > 0.5 ? Brightness.dark : Brightness.light;
     final textStyle = TextStyle(
       fontSize: _fontSize,
-      height: 1.9,
+      height: _lineHeight,
       color: fg,
-      fontFamilyFallback:
-          AppTheme.fontFallbacksForPreset(_serif ? 'serif' : 'sans'),
+      fontFamily: AppTheme.primaryFontFamilyForPreset(_bookFontPreset),
+      fontFamilyFallback: AppTheme.fontFallbacksForPreset(_bookFontPreset),
     );
+    bool appliedDropCap = false;
 
     Widget buildFigure(PageIllustration illus) {
       final f = File(illus.imagePath);
@@ -330,17 +341,16 @@ class _BookReaderViewState extends State<BookReaderView> {
       final chunk = rawChunk.trim();
       if (chunk.isNotEmpty) {
         widgets.add(
-          SelectableText.rich(
-            MarkdownRichTextConverter.buildRichTextSpan(
-              chunk: chunk,
-              chunkOffsetInPage: lastEnd + leadTrim,
-              pageSpans: page.spans,
-              baseStyle: textStyle,
-              accentColor: Color(page.accentColorValue),
-            ),
-            textAlign: _justify ? TextAlign.justify : TextAlign.left,
+          _buildProseWidget(
+            chunk: chunk,
+            chunkOffset: lastEnd + leadTrim,
+            page: page,
+            baseStyle: textStyle,
+            brightness: brightness,
+            useDropCap: _dropCap && !appliedDropCap,
           ),
         );
+        appliedDropCap = true;
       }
       final illus = page.illustrationById(m.group(1) ?? '');
       if (illus != null) {
@@ -355,15 +365,13 @@ class _BookReaderViewState extends State<BookReaderView> {
     final tail = rawTail.trim();
     if (tail.isNotEmpty) {
       widgets.add(
-        SelectableText.rich(
-          MarkdownRichTextConverter.buildRichTextSpan(
-            chunk: tail,
-            chunkOffsetInPage: lastEnd + tailLeadTrim,
-            pageSpans: page.spans,
-            baseStyle: textStyle,
-            accentColor: Color(page.accentColorValue),
-          ),
-          textAlign: _justify ? TextAlign.justify : TextAlign.left,
+        _buildProseWidget(
+          chunk: tail,
+          chunkOffset: lastEnd + tailLeadTrim,
+          page: page,
+          baseStyle: textStyle,
+          brightness: brightness,
+          useDropCap: _dropCap && !appliedDropCap,
         ),
       );
     }
@@ -377,6 +385,70 @@ class _BookReaderViewState extends State<BookReaderView> {
     return widgets;
   }
 
+  Widget _buildProseWidget({
+    required String chunk,
+    required int chunkOffset,
+    required StoryNode page,
+    required TextStyle baseStyle,
+    required Brightness brightness,
+    required bool useDropCap,
+  }) {
+    final accent = AppTheme.adaptiveInkColor(page.accentColorValue, brightness);
+    final startsWithHeading = chunk.startsWith('#') ||
+        page.spans.any((s) =>
+            s.headingLevel > 0 &&
+            s.start <= chunkOffset &&
+            s.end > chunkOffset);
+    final canDropCap = useDropCap &&
+        !startsWithHeading &&
+        chunk.length > 40 &&
+        RegExp(r'^[A-Za-z]').hasMatch(chunk);
+
+    if (canDropCap) {
+      final firstChar = chunk.substring(0, 1);
+      final rest = chunk.substring(1);
+      final restSpan = MarkdownRichTextConverter.buildRichTextSpan(
+        chunk: rest,
+        chunkOffsetInPage: chunkOffset + 1,
+        pageSpans: page.spans,
+        baseStyle: baseStyle,
+        accentColor: accent,
+        brightness: brightness,
+        indentParagraphs: _indentParagraphs,
+      );
+      return SelectableText.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: firstChar,
+              style: baseStyle.copyWith(
+                fontSize: (_fontSize * 2.35).clamp(32.0, 52.0),
+                fontWeight: FontWeight.w700,
+                height: 0.95,
+                color: accent,
+              ),
+            ),
+            restSpan,
+          ],
+        ),
+        textAlign: _justify ? TextAlign.justify : TextAlign.left,
+      );
+    }
+
+    return SelectableText.rich(
+      MarkdownRichTextConverter.buildRichTextSpan(
+        chunk: chunk,
+        chunkOffsetInPage: chunkOffset,
+        pageSpans: page.spans,
+        baseStyle: baseStyle,
+        accentColor: accent,
+        brightness: brightness,
+        indentParagraphs: _indentParagraphs,
+      ),
+      textAlign: _justify ? TextAlign.justify : TextAlign.left,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final novel = widget.appState.activeNovel;
@@ -387,10 +459,21 @@ class _BookReaderViewState extends State<BookReaderView> {
     final currentEntry = entries[idx];
     final progress = (idx + 1) / entries.length;
 
-    final bg = Color(_paper.bg);
-    final fg = Color(_paper.text);
-    final muted = Color(_paper.muted);
-    final border = Color(_paper.border);
+    final appTheme = Theme.of(context);
+    final appCs = appTheme.colorScheme;
+    final appBg = Color(
+      widget.appState.prefs.customBgColorValue ??
+          widget.appState.prefs.themePreset.bgHex,
+    );
+    final bg = _useAppTheme ? appBg : Color(_paper.bg);
+    final fg = _useAppTheme ? appCs.onSurface : Color(_paper.text);
+    final muted = _useAppTheme
+        ? appCs.onSurface.withOpacity(0.56)
+        : Color(_paper.muted);
+    final border = _useAppTheme ? appTheme.dividerColor : Color(_paper.border);
+    final isDarkPaper = bg.computeLuminance() < 0.35;
+    final pageWords = currentEntry.node?.ownWordCount ?? 0;
+    final readMins = pageWords <= 0 ? 0 : (pageWords / 220).ceil();
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
@@ -398,114 +481,151 @@ class _BookReaderViewState extends State<BookReaderView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Running Book Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: border)),
-            ),
-            child: Row(
-              children: [
-                TextButton.icon(
-                  onPressed: () => _openTocSheet(context, entries, idx),
-                  icon: Icon(Icons.list_rounded, size: 16, color: muted),
-                  label: Text('Pages', style: TextStyle(fontSize: 12, color: muted)),
-                ),
-                Expanded(
-                  child: Text(
-                    novel.title.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      letterSpacing: 1.8,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
+          // Running Book Header (glides away in immersive reading mode)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: _immersiveChrome
+                ? const SizedBox.shrink()
+                : Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: border.withOpacity(0.7))),
+                    ),
+                    child: Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _openTocSheet(context, entries, idx),
+                          icon: Icon(Icons.menu_book_rounded, size: 15, color: muted),
+                          label: Text('Pages', style: TextStyle(fontSize: 12, color: muted)),
+                        ),
+                        Expanded(
+                          child: Text(
+                            novel.title.toUpperCase(),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              letterSpacing: 1.8,
+                              fontWeight: FontWeight.w600,
+                              color: muted,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: _isSpeaking ? 'Stop Read Aloud' : 'Read Aloud (TTS)',
+                          icon: Icon(
+                            _isSpeaking
+                                ? Icons.stop_circle_outlined
+                                : Icons.volume_up_outlined,
+                            size: 18,
+                            color: _isSpeaking ? appCs.primary : muted,
+                          ),
+                          onPressed: () => _toggleReadAloud(novel, currentEntry),
+                        ),
+                        IconButton(
+                          tooltip: 'Book Covers & Export (.PDF / .EPUB / .HTML)',
+                          icon: Icon(Icons.download_rounded, size: 17, color: muted),
+                          onPressed: () =>
+                              BookPublishSheet.show(context, widget.appState, novel: novel),
+                        ),
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(34, 28),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            side: BorderSide(color: border),
+                          ),
+                          onPressed: () => setState(() => _showAa = !_showAa),
+                          child: Text(
+                            'Aa',
+                            style: TextStyle(
+                                color: fg, fontWeight: FontWeight.w700, fontSize: 12),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                // Real Native Text-to-Speech (Read Aloud) Button
-                IconButton(
-                  tooltip: _isSpeaking ? 'Stop Read Aloud' : 'Read Aloud (TTS)',
-                  icon: Icon(
-                    _isSpeaking
-                        ? Icons.stop_circle_outlined
-                        : Icons.volume_up_outlined,
-                    size: 19,
-                    color: _isSpeaking
-                        ? Theme.of(context).colorScheme.primary
-                        : muted,
-                  ),
-                  onPressed: () => _toggleReadAloud(novel, currentEntry),
-                ),
-                IconButton(
-                  tooltip: 'Book Covers & Export (.PDF / .EPUB / .HTML)',
-                  icon: Icon(Icons.download_rounded, size: 18, color: muted),
-                  onPressed: () =>
-                      BookPublishSheet.show(context, widget.appState, novel: novel),
-                ),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(36, 28),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    side: BorderSide(color: border),
-                  ),
-                  onPressed: () => setState(() => _showAa = !_showAa),
-                  child: Text(
-                    'Aa',
-                    style: TextStyle(
-                        color: fg, fontWeight: FontWeight.w700, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
           ),
 
           // Collapsible Typography Bar
-          if (_showAa)
+          if (_showAa && !_immersiveChrome)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: border)),
               ),
               child: Column(
                 children: [
                   Row(
-                    children: _EpubPaper.values.map((p) {
-                      final active = p == _paper;
-                      return Expanded(
+                    children: [
+                      Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 2.5),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
-                            onTap: () => setState(() => _paper = p),
+                            onTap: () => setState(() => _useAppTheme = true),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 7),
                               decoration: BoxDecoration(
-                                color: Color(p.bg),
+                                color: appBg,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: active
-                                      ? Theme.of(context).colorScheme.primary
-                                      : Color(p.border),
-                                  width: active ? 2 : 1,
+                                  color: _useAppTheme
+                                      ? appCs.primary
+                                      : appTheme.dividerColor,
+                                  width: _useAppTheme ? 2 : 1,
                                 ),
                               ),
                               child: Text(
-                                p.label,
+                                'Theme',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(p.text),
+                                  color: appCs.onSurface,
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      );
-                    }).toList(),
+                      ),
+                      ..._EpubPaper.values.map((p) {
+                        final active = !_useAppTheme && p == _paper;
+                        return Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => setState(() {
+                                _useAppTheme = false;
+                                _paper = p;
+                              }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Color(p.bg),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: active ? appCs.primary : Color(p.border),
+                                    width: active ? 2 : 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  p.label,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(p.text),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -525,17 +645,15 @@ class _BookReaderViewState extends State<BookReaderView> {
                             () => _fontSize = (_fontSize + 1).clamp(14, 26)),
                       ),
                       const Spacer(),
-                      ChoiceChip(
-                        label: const Text('Serif', style: TextStyle(fontSize: 11.5)),
-                        selected: _serif,
-                        onSelected: (_) => setState(() => _serif = true),
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('Sans', style: TextStyle(fontSize: 11.5)),
-                        selected: !_serif,
-                        onSelected: (_) => setState(() => _serif = false),
-                      ),
+                      for (final lh in const [('1.5×', 1.55), ('1.8×', 1.85), ('2.1×', 2.15)])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ChoiceChip(
+                            label: Text(lh.$1, style: const TextStyle(fontSize: 10.5)),
+                            selected: (_lineHeight - lh.$2).abs() < 0.05,
+                            onSelected: (_) => setState(() => _lineHeight = lh.$2),
+                          ),
+                        ),
                       IconButton(
                         tooltip: 'Toggle Justified Alignment',
                         icon: Icon(
@@ -548,6 +666,42 @@ class _BookReaderViewState extends State<BookReaderView> {
                         onPressed: () => setState(() => _justify = !_justify),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final fp in const [
+                          ('editorial', 'Editorial'),
+                          ('garamond', 'Classic'),
+                          ('serif', 'Serif'),
+                          ('sans', 'Sans'),
+                          ('mono', 'Mono'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 5),
+                            child: ChoiceChip(
+                              label: Text(fp.$2, style: const TextStyle(fontSize: 11)),
+                              selected: _bookFontPreset == fp.$1,
+                              onSelected: (_) =>
+                                  setState(() => _bookFontPreset = fp.$1),
+                            ),
+                          ),
+                        const SizedBox(width: 4),
+                        FilterChip(
+                          label: const Text('Drop Cap', style: TextStyle(fontSize: 10.5)),
+                          selected: _dropCap,
+                          onSelected: (v) => setState(() => _dropCap = v),
+                        ),
+                        const SizedBox(width: 5),
+                        FilterChip(
+                          label: const Text('Indent', style: TextStyle(fontSize: 10.5)),
+                          selected: _indentParagraphs,
+                          onSelected: (v) => setState(() => _indentParagraphs = v),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Row(
@@ -593,140 +747,260 @@ class _BookReaderViewState extends State<BookReaderView> {
               ),
             ),
 
-          // Swipe-to-Flip Interactive PageView
+          // Swipe-to-Flip Interactive Book PageView with subtle spine shadow & tap-to-immerse
           Expanded(
-            child: PageView.builder(
-              controller: _pageController,
-              itemCount: entries.length,
-              onPageChanged: (newIdx) {
-                HapticFeedback.selectionClick();
-                _stopSpeech();
-                setState(() => _pageIndex = newIdx);
-                final node = entries[newIdx].node;
-                if (node != null) {
-                  final audio = widget.appState.audio;
-                  if (node.moodTrackId != null) {
-                    final allTracks = audio.combinedQueue(widget.appState.prefs.soundtracks);
-                    for (final tr in allTracks) {
-                      if (tr.id == node.moodTrackId && audio.currentTrack?.id != tr.id) {
-                        audio.playTrack(tr);
-                        break;
-                      }
-                    }
-                  }
-                  if (node.moodAmbient != audio.ambientMode &&
-                      (node.moodTrackId != null || node.moodAmbient != 'off')) {
-                    audio.setAmbientMode(node.moodAmbient);
-                  }
-                }
-              },
-              itemBuilder: (context, i) {
-                final entry = entries[i];
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 660),
-                    child: entry.isFrontCover
-                        ? _buildFrontCoverPage(context, novel, fg, muted, border)
-                        : entry.isBackCover
-                            ? _buildBackCoverPage(context, novel, fg, muted, border)
-                            : ListView(
-                                padding: const EdgeInsets.fromLTRB(24, 28, 24, 42),
-                                children: [
-                                  Text(
-                                    novel.labelForType(entry.node!.type).toUpperCase(),
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      letterSpacing: 2.2,
-                                      color: muted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    entry.node!.title,
-                                    textAlign: TextAlign.center,
-                                    style: AppTheme.styledNodeTitle(
-                                      fontPreset: entry.node!.titleFontPreset == 'system'
-                                          ? (_serif ? 'serif' : 'sans')
-                                          : entry.node!.titleFontPreset,
-                                      italic: entry.node!.titleItalic,
-                                      bold: entry.node!.titleBold,
-                                      fontSize: 24,
-                                      color: fg,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    '— ✦ —',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                        fontSize: 13, letterSpacing: 4, color: muted),
-                                  ),
-                                  const SizedBox(height: 22),
-                                  ..._buildIllustratedContent(
-                                    context,
-                                    entry.node!,
-                                    fg,
-                                    muted,
-                                    border,
-                                  ),
-                                ],
-                              ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          // Footer & Progress Bar
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: border)),
-            ),
-            child: Column(
+            child: Stack(
               children: [
-                Row(
-                  children: [
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: border),
-                        minimumSize: const Size(64, 32),
-                      ),
-                      onPressed: idx > 0 ? () => _goToPage(idx - 1) : null,
-                      child: Text('‹ Prev', style: TextStyle(fontSize: 12, color: fg)),
-                    ),
-                    Expanded(
-                      child: Text(
-                        _isSpeaking
-                            ? 'Speaking · ${idx + 1} / ${entries.length}'
-                            : '${idx + 1} / ${entries.length} · Swipe to flip',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11.5, color: muted),
-                      ),
-                    ),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: border),
-                        minimumSize: const Size(64, 32),
-                      ),
-                      onPressed:
-                          idx < entries.length - 1 ? () => _goToPage(idx + 1) : null,
-                      child: Text('Next ›', style: TextStyle(fontSize: 12, color: fg)),
-                    ),
-                  ],
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTapUp: (details) {
+                    final w = MediaQuery.of(context).size.width;
+                    final dx = details.globalPosition.dx;
+                    if (dx < w * 0.24 && idx > 0) {
+                      _goToPage(idx - 1);
+                    } else if (dx > w * 0.76 && idx < entries.length - 1) {
+                      _goToPage(idx + 1);
+                    } else {
+                      setState(() {
+                        _immersiveChrome = !_immersiveChrome;
+                        if (_immersiveChrome) _showAa = false;
+                      });
+                    }
+                  },
+                  child: PageView.builder(
+                    controller: _pageController,
+                    itemCount: entries.length,
+                    onPageChanged: (newIdx) {
+                      HapticFeedback.selectionClick();
+                      _stopSpeech();
+                      _savedPageByNovel[novel.id] = newIdx;
+                      setState(() => _pageIndex = newIdx);
+                      final node = entries[newIdx].node;
+                      if (node != null) {
+                        final audio = widget.appState.audio;
+                        if (node.moodTrackId != null) {
+                          final allTracks =
+                              audio.combinedQueue(widget.appState.prefs.soundtracks);
+                          for (final tr in allTracks) {
+                            if (tr.id == node.moodTrackId &&
+                                audio.currentTrack?.id != tr.id) {
+                              audio.playTrack(tr);
+                              break;
+                            }
+                          }
+                        }
+                        if (node.moodAmbient != audio.ambientMode &&
+                            (node.moodTrackId != null || node.moodAmbient != 'off')) {
+                          audio.setAmbientMode(node.moodAmbient);
+                        }
+                      }
+                    },
+                    itemBuilder: (context, i) {
+                      final entry = entries[i];
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: entry.isFrontCover
+                              ? _buildFrontCoverPage(context, novel, fg, muted, border)
+                              : entry.isBackCover
+                                  ? _buildBackCoverPage(context, novel, fg, muted, border)
+                                  : ListView(
+                                      padding:
+                                          const EdgeInsets.fromLTRB(28, 30, 28, 56),
+                                      children: [
+                                        Text(
+                                          novel.labelForType(entry.node!.type).toUpperCase(),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            letterSpacing: 2.4,
+                                            fontWeight: FontWeight.w600,
+                                            color: muted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          entry.node!.title,
+                                          textAlign: TextAlign.center,
+                                          style: AppTheme.styledNodeTitle(
+                                            fontPreset: entry.node!.titleFontPreset == 'system'
+                                                ? _bookFontPreset
+                                                : entry.node!.titleFontPreset,
+                                            italic: entry.node!.titleItalic,
+                                            bold: entry.node!.titleBold,
+                                            fontSize: 25,
+                                            color: fg,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          '— ✦ —',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              letterSpacing: 4,
+                                              color: muted.withOpacity(0.75)),
+                                        ),
+                                        const SizedBox(height: 24),
+                                        ..._buildIllustratedContent(
+                                          context,
+                                          entry.node!,
+                                          fg,
+                                          muted,
+                                          border,
+                                        ),
+                                        const SizedBox(height: 36),
+                                        Text(
+                                          '— ${i + 1} —',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            letterSpacing: 1.4,
+                                            color: muted.withOpacity(0.55),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 3,
-                    backgroundColor: border,
+                // Subtle left-edge book spine shadow for printed-page depth
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 14,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.black.withOpacity(isDarkPaper ? 0.28 : 0.06),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
+          ),
+
+          // Quiet Book Folio (when immersed) or Full Footer & Progress Bar
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: _immersiveChrome
+                ? GestureDetector(
+                    onTap: () => setState(() => _immersiveChrome = false),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: Row(
+                        children: [
+                          Text(
+                            '${idx + 1} / ${entries.length}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: muted.withOpacity(0.7),
+                            ),
+                          ),
+                          if (readMins > 0) ...[
+                            Text(
+                              ' · $readMins min',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: muted.withOpacity(0.55),
+                              ),
+                            ),
+                          ],
+                          const Spacer(),
+                          Text(
+                            'Tap page for controls',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: muted.withOpacity(0.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : Container(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(color: border.withOpacity(0.7))),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: border),
+                                minimumSize: const Size(62, 30),
+                              ),
+                              onPressed: idx > 0 ? () => _goToPage(idx - 1) : null,
+                              child: Text('‹ Prev',
+                                  style: TextStyle(fontSize: 12, color: fg)),
+                            ),
+                            Expanded(
+                              child: Text(
+                                _isSpeaking
+                                    ? 'Speaking · ${idx + 1} / ${entries.length}'
+                                    : readMins > 0
+                                        ? '${idx + 1} / ${entries.length} · $readMins min'
+                                        : '${idx + 1} / ${entries.length} · Tap to immerse',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 11.5, color: muted),
+                              ),
+                            ),
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: border),
+                                minimumSize: const Size(62, 30),
+                              ),
+                              onPressed: idx < entries.length - 1
+                                  ? () => _goToPage(idx + 1)
+                                  : null,
+                              child: Text('Next ›',
+                                  style: TextStyle(fontSize: 12, color: fg)),
+                            ),
+                          ],
+                        ),
+                        if (entries.length > 1)
+                          SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 2.5,
+                              thumbShape:
+                                  const RoundSliderThumbShape(enabledThumbRadius: 6),
+                              overlayShape:
+                                  const RoundSliderOverlayShape(overlayRadius: 12),
+                            ),
+                            child: Slider(
+                              value: idx.toDouble(),
+                              min: 0,
+                              max: (entries.length - 1).toDouble(),
+                              divisions: entries.length - 1,
+                              onChanged: (v) => _goToPage(v.round()),
+                            ),
+                          )
+                        else ...[
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 2.5,
+                              backgroundColor: border.withOpacity(0.6),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
           ),
         ],
       ),
@@ -783,7 +1057,7 @@ class _BookReaderViewState extends State<BookReaderView> {
             color: fg,
             height: 1.2,
             fontFamilyFallback:
-                AppTheme.fontFallbacksForPreset(_serif ? 'serif' : 'sans'),
+                AppTheme.fontFallbacksForPreset(_bookFontPreset),
           ),
         ),
         if (novel.author.trim().isNotEmpty) ...[
@@ -865,7 +1139,7 @@ class _BookReaderViewState extends State<BookReaderView> {
               height: 1.8,
               color: fg,
               fontFamilyFallback:
-                  AppTheme.fontFallbacksForPreset(_serif ? 'serif' : 'sans'),
+                  AppTheme.fontFallbacksForPreset(_bookFontPreset),
             ),
           ),
         const SizedBox(height: 36),

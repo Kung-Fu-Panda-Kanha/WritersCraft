@@ -1277,73 +1277,119 @@ class _InteractiveNovelCardState extends State<_InteractiveNovelCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                height: 54,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (novel.frontCoverPath != null &&
-                        File(novel.frontCoverPath!).existsSync())
-                      Image.file(
-                        File(novel.frontCoverPath!),
-                        fit: BoxFit.cover,
-                        cacheWidth: 480,
-                      )
-                    else
-                      Container(
-                        color: coverColor,
-                      ),
-                    Container(
-                      color: Colors.black.withOpacity(0.3),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Row(
-                        children: [
-                          Text(
-                            novel.genre.trim().toLowerCase() == novel.projectType.label.toLowerCase() ? novel.projectType.label : '${novel.projectType.label} · ${novel.genre}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
+              Builder(
+                builder: (context) {
+                  final hasCoverImage = novel.frontCoverPath != null &&
+                      File(novel.frontCoverPath!).existsSync();
+                  final headerBg = Color.alphaBlend(
+                    colorScheme.primary.withOpacity(isDark ? 0.16 : 0.10),
+                    baseCard,
+                  );
+                  final headerFg = hasCoverImage
+                      ? Colors.white
+                      : colorScheme.onSurface.withOpacity(0.82);
+                  final headerIconMuted = hasCoverImage
+                      ? Colors.white70
+                      : colorScheme.onSurface.withOpacity(0.55);
+                  return SizedBox(
+                    height: 50,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (hasCoverImage)
+                          Image.file(
+                            File(novel.frontCoverPath!),
+                            fit: BoxFit.cover,
+                            cacheWidth: 480,
+                          )
+                        else
+                          Container(
+                            decoration: BoxDecoration(
+                              color: headerBg,
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: dividerColor.withOpacity(isDark ? 0.6 : 0.85),
+                                ),
+                              ),
                             ),
                           ),
-                          const Spacer(),
-                            IconButton(
-                              icon: Icon(
-                                novel.isPinned
-                                    ? Icons.push_pin_rounded
-                                    : Icons.push_pin_outlined,
-                                color: novel.isPinned
-                                    ? Colors.amberAccent
-                                    : Colors.white70,
-                                size: 18,
+                        Container(
+                          color: hasCoverImage
+                              ? Colors.black.withOpacity(0.32)
+                              : Colors.transparent,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          child: Row(
+                            children: [
+                              if (!hasCoverImage) ...[
+                                Container(
+                                  width: 6.5,
+                                  height: 6.5,
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  novel.genre.trim().toLowerCase() ==
+                                          novel.projectType.label.toLowerCase()
+                                      ? novel.projectType.label
+                                      : '${novel.projectType.label} · ${novel.genre}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: headerFg,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                              tooltip: novel.isPinned ? 'Unpin' : 'Pin to Top',
-                              onPressed: widget.onTogglePin,
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.download_rounded,
-                                color: Colors.white,
-                                size: 19,
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  novel.isPinned
+                                      ? Icons.push_pin_rounded
+                                      : Icons.push_pin_outlined,
+                                  color: novel.isPinned
+                                      ? (hasCoverImage
+                                          ? Colors.amberAccent
+                                          : colorScheme.primary)
+                                      : headerIconMuted,
+                                  size: 17,
+                                ),
+                                tooltip: novel.isPinned ? 'Unpin' : 'Pin to Top',
+                                onPressed: widget.onTogglePin,
                               ),
-                              tooltip: 'Book Covers & Export (.PDF / .EPUB)',
-                              onPressed: widget.onPublish,
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: Colors.white70,
-                                size: 19,
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  Icons.download_rounded,
+                                  color: headerFg,
+                                  size: 18,
+                                ),
+                                tooltip: 'Book Covers & Export (.PDF / .EPUB)',
+                                onPressed: widget.onPublish,
                               ),
-                              tooltip: 'Delete Novel',
-                              onPressed: widget.onDelete,
-                            ),
-                          ],
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: headerIconMuted,
+                                  size: 18,
+                                ),
+                                tooltip: 'Delete Novel',
+                                onPressed: widget.onDelete,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
+                      ],
+                    ),
+                  );
+                },
+              ),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.all(14),

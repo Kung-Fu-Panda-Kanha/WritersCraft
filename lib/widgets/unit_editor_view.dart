@@ -35,6 +35,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
   String? _loadedNodeId;
   bool _showRhymeChecker = false;
   bool _showSubPages = true;
+  bool _pinFormattingBar = false;
   bool _toolPillExpanded = false;
   bool _typewriterLock = false;
   bool _markdownPreviewMode = false;
@@ -1865,33 +1866,46 @@ class _UnitEditorViewState extends State<UnitEditorView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Single-Row Multi-Script Formatting & Smart Punctuation Toolbar
-          FormattingToolbar(
-            controller: _bodyController,
-            directionMode: node.directionMode,
-            onDirectionChanged: (mode) {
-              widget.appState.updateNodeMeta(node, directionMode: mode);
+          // Auto-hiding Formatting Toolbar: glides in when typing, selecting text, or toggled via Aa
+          ValueListenableBuilder<bool>(
+            valueListenable: _hasSelection,
+            builder: (context, hasSelection, _) {
+              final showToolbar = MediaQuery.of(context).viewInsets.bottom > 60 ||
+                  hasSelection ||
+                  _pinFormattingBar;
+              return AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: showToolbar
+                    ? FormattingToolbar(
+                        controller: _bodyController,
+                        directionMode: node.directionMode,
+                        onDirectionChanged: (mode) {
+                          widget.appState.updateNodeMeta(node, directionMode: mode);
+                        },
+                        onFontPresetChanged: (preset) {
+                          _bodyController.setFontPreset(preset);
+                          widget.appState.updateNodeMeta(node, fontPreset: preset);
+                        },
+                        onFormatApplied: () => _persistEditorChanges(node),
+                      )
+                    : const SizedBox.shrink(),
+              );
             },
-            onFontPresetChanged: (preset) {
-              _bodyController.setFontPreset(preset);
-              widget.appState.updateNodeMeta(node, fontPreset: preset);
-            },
-            onFormatApplied: () => _persistEditorChanges(node),
           ),
 
-          // 2.5px Live Word-Goal Hairline (lightweight ValueListenableBuilder for 60fps typing)
-          ValueListenableBuilder<int>(
-            valueListenable: widget.appState.editorTick,
-            builder: (_, __, ___) => SizedBox(
-              height: 2.5,
-              child: LinearProgressIndicator(
-                value: node.targetWordCount <= 0
-                    ? 0
-                    : (node.ownWordCount / node.targetWordCount).clamp(0.0, 1.0),
-                backgroundColor: Colors.transparent,
+          // Quiet Word-Goal Hairline (shown only when a word target is active)
+          if (node.targetWordCount > 0)
+            ValueListenableBuilder<int>(
+              valueListenable: widget.appState.editorTick,
+              builder: (_, __, ___) => SizedBox(
+                height: 2.5,
+                child: LinearProgressIndicator(
+                  value: (node.ownWordCount / node.targetWordCount).clamp(0.0, 1.0),
+                  backgroundColor: Colors.transparent,
+                ),
               ),
             ),
-          ),
 
           // Minimalist Editorial Writing Canvas + Auto-Collapsing Corner Tool Pill
           Expanded(
@@ -1902,11 +1916,11 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                   onTap: _collapseToolPill,
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 780),
+                      constraints: const BoxConstraints(maxWidth: 760),
                       child: ListView(
                         controller: _editorScrollController,
                         padding: EdgeInsets.fromLTRB(
-                            22, 14, 22, _typewriterLock ? 260 : 96),
+                            24, 18, 24, _typewriterLock ? 260 : 96),
                         children: [
                           // Single Quiet Meta Line: ● TYPE · Parent  |  N sub-pages ▾
                           Row(
@@ -1982,6 +1996,30 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                                 const Spacer(),
                               ] else
                                 const Spacer(),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _pinFormattingBar = !_pinFormattingBar);
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  child: Text(
+                                    'Aa',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: _pinFormattingBar
+                                          ? FontWeight.w700
+                                          : FontWeight.w600,
+                                      color: _pinFormattingBar
+                                          ? accent
+                                          : colorScheme.onSurface.withOpacity(0.45),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
                               InkWell(
                                 borderRadius: BorderRadius.circular(10),
                                 onTap: _toggleFocusTimer,
@@ -2611,10 +2649,11 @@ class _UnitEditorViewState extends State<UnitEditorView> {
                   ),
                 ),
 
-                // Auto-Collapsing Corner Tool Pill (4s auto-retract, zero clutter)
-                Positioned(
-                  right: 14,
-                  bottom: 12,
+                // Auto-Collapsing Corner Tool Pill (hidden while keyboard is open for clean prose space)
+                if (MediaQuery.of(context).viewInsets.bottom <= 60)
+                  Positioned(
+                    right: 14,
+                    bottom: 12,
                   child: AnimatedSize(
                     duration: const Duration(milliseconds: 220),
                     curve: Curves.easeOutCubic,

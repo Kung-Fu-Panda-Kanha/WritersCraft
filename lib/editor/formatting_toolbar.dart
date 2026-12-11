@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/novel_models.dart';
+import '../theme/app_theme.dart';
 import 'rich_text_controller.dart';
 
 class FormattingToolbar extends StatelessWidget {
@@ -21,8 +22,20 @@ class FormattingToolbar extends StatelessWidget {
   static const _highlightAmber = 0x55FDE047;
   static const _highlightMint = 0x5586EFAC;
   static const _highlightRose = 0x55FDA4AF;
+  static const _highlightSky = 0x4D7DD3FC;
+  static const _highlightLavender = 0x52D8B4FE;
 
-  static const _smartPunct = ['—', '“”', '…', '।', '॥', '* * *'];
+  static const List<(String, int?)> _inkPalette = [
+    ('Default Ink', null),
+    ('Crimson', 0xFFDC2626),
+    ('Amber Gold', 0xFFD97706),
+    ('Emerald Sage', 0xFF059669),
+    ('Ocean Blue', 0xFF2563EB),
+    ('Royal Plum', 0xFF9333EA),
+    ('Muted Slate', 0xFF64748B),
+  ];
+
+  static const _smartPunct = ['—', '“”', '…', '।', '॥', '— ✦ —'];
 
   void _insertSymbol(String symbol) {
     final text = controller.text;
@@ -132,6 +145,15 @@ class FormattingToolbar extends StatelessWidget {
                     onFormatApplied();
                   },
                 ),
+                _TextToolButton(
+                  label: 'H3',
+                  tooltip: 'Heading 3',
+                  isActive: controller.typingHeadingLevel == 3,
+                  onTap: () {
+                    controller.setHeadingLevel(3);
+                    onFormatApplied();
+                  },
+                ),
                 const _ToolbarDivider(),
                 // Smart Punctuation Quick-Keys for Novelists (Em-Dash, Curly Quotes, Indic Dandas, Scene Break)
                 ..._smartPunct.map(
@@ -143,6 +165,61 @@ class FormattingToolbar extends StatelessWidget {
                 ),
                 const _ToolbarDivider(),
                 PopupMenuButton<int?>(
+                  tooltip: 'Text Ink Color',
+                  onSelected: (color) {
+                    controller.setTextColor(color);
+                    onFormatApplied();
+                  },
+                  itemBuilder: (ctx) => _inkPalette.map((entry) {
+                    final dotColor = entry.$2 == null
+                        ? colorScheme.onSurface
+                        : AppTheme.adaptiveInkColor(
+                            entry.$2!, Theme.of(ctx).brightness);
+                    return PopupMenuItem<int?>(
+                      value: entry.$2,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: dotColor,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colorScheme.onSurface.withOpacity(0.25),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(entry.$1),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: controller.typingTextColorValue != null
+                          ? AppTheme.adaptiveInkColor(
+                              controller.typingTextColorValue!,
+                              Theme.of(context).brightness,
+                            ).withOpacity(0.16)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.format_color_text_rounded,
+                      size: 17,
+                      color: controller.typingTextColorValue != null
+                          ? AppTheme.adaptiveInkColor(
+                              controller.typingTextColorValue!,
+                              Theme.of(context).brightness,
+                            )
+                          : colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                PopupMenuButton<int?>(
                   tooltip: 'Highlight',
                   onSelected: (color) {
                     controller.setHighlight(color);
@@ -152,6 +229,8 @@ class FormattingToolbar extends StatelessWidget {
                     PopupMenuItem(value: _highlightAmber, child: Text('Warm Yellow')),
                     PopupMenuItem(value: _highlightMint, child: Text('Soft Mint')),
                     PopupMenuItem(value: _highlightRose, child: Text('Soft Rose')),
+                    PopupMenuItem(value: _highlightSky, child: Text('Sky Wash')),
+                    PopupMenuItem(value: _highlightLavender, child: Text('Lavender Mist')),
                     PopupMenuItem(value: null, child: Text('Clear Highlight')),
                   ],
                   child: Container(
@@ -203,14 +282,23 @@ class FormattingToolbar extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 PopupMenuButton<String>(
-                  tooltip: 'Typography Preset',
+                  tooltip: 'Literary Font Preset',
                   onSelected: onFontPresetChanged,
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'system', child: Text('System Multi-Script')),
-                    PopupMenuItem(value: 'serif', child: Text('Literary Serif')),
-                    PopupMenuItem(value: 'sans', child: Text('Modern Sans')),
-                    PopupMenuItem(value: 'mono', child: Text('Typewriter Mono')),
-                  ],
+                  itemBuilder: (_) => AppTheme.fontPresets
+                      .map(
+                        (p) => PopupMenuItem<String>(
+                          value: p.$1,
+                          child: Text(
+                            p.$2,
+                            style: TextStyle(
+                              fontFamily: AppTheme.primaryFontFamilyForPreset(p.$1),
+                              fontFamilyFallback:
+                                  AppTheme.fontFallbacksForPreset(p.$1),
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                     decoration: BoxDecoration(
@@ -218,8 +306,7 @@ class FormattingToolbar extends StatelessWidget {
                       color: colorScheme.surfaceContainerHighest.withOpacity(0.4),
                     ),
                     child: Text(
-                      controller.fontPreset[0].toUpperCase() +
-                          controller.fontPreset.substring(1),
+                      AppTheme.fontPresetLabel(controller.fontPreset),
                       style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                     ),
                   ),

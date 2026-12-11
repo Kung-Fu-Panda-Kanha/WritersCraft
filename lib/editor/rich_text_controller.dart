@@ -31,6 +31,7 @@ class RichTextEditingController extends TextEditingController {
   bool typingStrikethrough = false;
   int typingHeadingLevel = 0;
   int? typingHighlightColorValue;
+  int? typingTextColorValue;
 
   final List<_EditorSnapshot> _undoStack = [];
   final List<_EditorSnapshot> _redoStack = [];
@@ -169,6 +170,7 @@ class RichTextEditingController extends TextEditingController {
       typingStrikethrough = span.strikethrough;
       typingHeadingLevel = span.headingLevel;
       typingHighlightColorValue = span.highlightColorValue;
+      typingTextColorValue = span.textColorValue;
     } else {
       typingBold = false;
       typingItalic = false;
@@ -176,6 +178,7 @@ class RichTextEditingController extends TextEditingController {
       typingStrikethrough = false;
       typingHeadingLevel = 0;
       typingHighlightColorValue = null;
+      typingTextColorValue = null;
     }
   }
 
@@ -236,6 +239,7 @@ class RichTextEditingController extends TextEditingController {
         strikethrough: typingStrikethrough,
         headingLevel: typingHeadingLevel,
         highlightColorValue: typingHighlightColorValue,
+        textColorValue: typingTextColorValue,
       );
       if (!insertedSpan.isEmptyStyle) {
         updated.add(insertedSpan);
@@ -290,6 +294,16 @@ class RichTextEditingController extends TextEditingController {
     );
   }
 
+  void setTextColor(int? colorValue) {
+    typingTextColorValue =
+        typingTextColorValue == colorValue ? null : colorValue;
+    _applyToSelection(
+      (s) => typingTextColorValue == null
+          ? s.copyWith(clearTextColor: true)
+          : s.copyWith(textColorValue: typingTextColorValue),
+    );
+  }
+
   void clearFormatting() {
     typingBold = false;
     typingItalic = false;
@@ -297,6 +311,7 @@ class RichTextEditingController extends TextEditingController {
     typingStrikethrough = false;
     typingHeadingLevel = 0;
     typingHighlightColorValue = null;
+    typingTextColorValue = null;
     if (!selection.isValid || selection.isCollapsed) {
       notifyListeners();
       return;
@@ -412,7 +427,11 @@ class RichTextEditingController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
+    final theme = Theme.of(context);
+    final brightness = theme.brightness;
+    final accent = theme.colorScheme.primary;
     final baseStyle = (style ?? const TextStyle(fontSize: 16, height: 1.7)).copyWith(
+      fontFamily: AppTheme.primaryFontFamilyForPreset(_fontPreset),
       fontFamilyFallback: AppTheme.fontFallbacksForPreset(_fontPreset),
     );
 
@@ -422,6 +441,7 @@ class RichTextEditingController extends TextEditingController {
 
     final children = <InlineSpan>[];
     int cursor = 0;
+    final baseSize = baseStyle.fontSize ?? 16.0;
 
     for (final span in _spans) {
       final sStart = span.start.clamp(0, text.length);
@@ -436,13 +456,34 @@ class RichTextEditingController extends TextEditingController {
       if (span.underline) decorations.add(TextDecoration.underline);
       if (span.strikethrough) decorations.add(TextDecoration.lineThrough);
 
-      double fontSize = baseStyle.fontSize ?? 16;
+      double fontSize = baseSize;
+      FontWeight? weight = span.bold ? FontWeight.w700 : baseStyle.fontWeight;
+      double? letterSpacing = baseStyle.letterSpacing;
+      double? lineHeight = baseStyle.height;
+      Color? spanColor = baseStyle.color;
+
       if (span.headingLevel == 1) {
-        fontSize = 26;
+        fontSize = (baseSize * 1.62).clamp(24.0, 34.0);
+        weight = FontWeight.w800;
+        letterSpacing = -0.5;
+        lineHeight = 1.32;
+        spanColor = accent;
       } else if (span.headingLevel == 2) {
-        fontSize = 21;
+        fontSize = (baseSize * 1.32).clamp(20.0, 28.0);
+        weight = FontWeight.w700;
+        letterSpacing = -0.2;
+        lineHeight = 1.42;
+        spanColor = Color.lerp(baseStyle.color, accent, 0.45);
       } else if (span.headingLevel == 3) {
-        fontSize = 18;
+        fontSize = (baseSize * 1.12).clamp(17.5, 23.0);
+        weight = FontWeight.w700;
+        letterSpacing = 0.35;
+        lineHeight = 1.5;
+        spanColor = (baseStyle.color ?? theme.colorScheme.onSurface).withOpacity(0.86);
+      }
+
+      if (span.textColorValue != null) {
+        spanColor = AppTheme.adaptiveInkColor(span.textColorValue!, brightness);
       }
 
       children.add(
@@ -450,7 +491,9 @@ class RichTextEditingController extends TextEditingController {
           text: text.substring(sStart, sEnd),
           style: baseStyle.copyWith(
             fontSize: fontSize,
-            fontWeight: span.bold ? FontWeight.w700 : baseStyle.fontWeight,
+            fontWeight: weight,
+            letterSpacing: letterSpacing,
+            height: lineHeight,
             fontStyle: span.italic ? FontStyle.italic : FontStyle.normal,
             decoration: decorations.isEmpty
                 ? TextDecoration.none
@@ -458,9 +501,7 @@ class RichTextEditingController extends TextEditingController {
             backgroundColor: span.highlightColorValue != null
                 ? Color(span.highlightColorValue!)
                 : null,
-            color: span.textColorValue != null
-                ? Color(span.textColorValue!)
-                : baseStyle.color,
+            color: spanColor,
           ),
         ),
       );

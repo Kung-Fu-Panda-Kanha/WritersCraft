@@ -69,6 +69,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       setState(() => _viewMode = WorkspaceViewMode.write);
       return;
     }
+    if (widget.appState.navigateBackInNovel()) {
+      return;
+    }
     widget.appState.closeNovel();
   }
 
@@ -95,7 +98,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
           return Scaffold(
             key: _scaffoldKey,
-            appBar: isZen
+            appBar: (isZen || (keyboardOpen && _viewMode == WorkspaceViewMode.write && !isDesktop))
                 ? null
                 : AppBar(
                     toolbarHeight: isLandscapePhone ? 44 : 52,

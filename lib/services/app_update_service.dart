@@ -21,8 +21,8 @@ class AppUpdateInfo {
 
 /// Zero-dependency GitHub Releases In-App Update Checker & First-Launch "What's New" sheet.
 class AppUpdateService {
-  static const String currentVersion = '4.5.0';
-  static const int currentBuildNumber = 64;
+  static const String currentVersion = '4.8.0';
+  static const int currentBuildNumber = 68;
   static const String githubOwner = 'Kung-Fu-Panda-Kanha';
   static const String githubRepo = 'WritersCraft';
 
@@ -30,28 +30,28 @@ class AppUpdateService {
 
   static const List<(String, String)> whatsNewHighlights = [
     (
-      '8 Literary Fonts & Title Pairing',
-      'Classic Book, Editorial Serif, Display Sans, Poetic Script, and more across Editor and Book View.',
+      'Expressive AI Shiori (栞) with 6 Poses',
+      'Shiori now shifts expressions automatically across 6 poses (Calm, Cheer, Read, Think, Aha!, Cozy) and unlocks live story chat, plot twists, scene continuations, and 1-tap chapter insert when your Craft AI API key is connected.',
     ),
     (
-      'Distinct H1 · H2 · H3 & Adaptive Ink Colors',
-      'Clear heading hierarchy, 7 theme-aware ink colors, and 5 soft highlight tints that adapt to light and dark themes.',
+      'Cooler & Smoother Performance',
+      'Throttled live wallpapers to 20fps (~83% less GPU load), cached Book Reader pagination, and isolated RepaintBoundaries to stop lag and phone heating.',
     ),
     (
-      'True Book-Like Reader',
-      'Tap left/right edges to turn pages, center tap to immerse, plus Drop Caps, paragraph indent, line spacing, and a page scrubber.',
+      '8 Literary Fonts & Adaptive Ink Colors',
+      'Classic Book, Editorial Serif, Display Sans, Poetic Script, plus distinct H1 · H2 · H3 headings, 7 ink colors, and 5 soft highlights.',
     ),
     (
-      'Minimal Writing Canvas & Smart Back',
-      'Toolbar and chrome hide cleanly while typing, and Back steps through your hierarchy before exiting to Library.',
+      'True Book-Like Reader & Smart Back',
+      'Tap edges to turn pages, center tap to immerse, Drop Caps, paragraph indent, page scrubber, and hierarchy-aware Back navigation.',
     ),
     (
-      'Built-In Update Alerts',
-      'Automatically notifies you when a new Writer\'s Craft release is available—no Play Store needed.',
+      'Built-In GitHub Update Alerts',
+      'Automatically notifies you when a new Writer\'s Craft release is ready—no Play Store needed.',
     ),
   ];
 
-  /// Compares two semantic version strings (e.g. "4.5.0" vs "4.4.0").
+  /// Compares two semantic version strings (e.g. "4.7.0" vs "4.6.1").
   /// Returns true if [remote] is strictly newer than [local].
   static bool isNewerVersion(String remote, String local) {
     List<int> parse(String v) {

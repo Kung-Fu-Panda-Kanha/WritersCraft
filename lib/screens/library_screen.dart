@@ -14,6 +14,7 @@ import '../services/app_update_service.dart';
 import '../services/draft_import_service.dart';
 import '../widgets/author_profile_sheet.dart';
 import '../widgets/global_search_sheet.dart';
+import '../widgets/anime_assistant_sheet.dart';
 import '../widgets/craft_ai_sheet.dart';
 import '../widgets/trash_sheet.dart';
 
@@ -38,7 +39,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _runStartupUpdateFlow() async {
     if (!mounted) return;
-    if (appState.prefs.lastSeenAppVersion != AppUpdateService.currentVersion) {
+    if (!appState.prefs.hasCompletedWalkthrough) {
+      appState.markWalkthroughCompleted();
+      appState.markAppVersionSeen(AppUpdateService.currentVersion);
+      await AppWalkthroughSheet.show(context, appState);
+    } else if (appState.prefs.lastSeenAppVersion != AppUpdateService.currentVersion) {
       appState.markAppVersionSeen(AppUpdateService.currentVersion);
       await AppUpdateService.showWhatsNewSheet(context);
     }
@@ -207,6 +212,37 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
         actions: [
+          // Hana — Anime Studio Assistant & Full Interactive App Tutorial
+          Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: Tooltip(
+              message: 'Shiori (栞) — Studio Muse & App Tutorial',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => AnimeAssistantSheet.show(context, appState),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: colorScheme.primary.withOpacity(0.65),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: const ClipOval(
+                      child: Image(
+                        image: AssetImage(AnimeAssistantSheet.avatarAsset),
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           // Global Full-Library Search
           IconButton(
             tooltip: 'Search All Works',
@@ -1265,6 +1301,26 @@ class _InteractiveNovelCard extends StatefulWidget {
 
 class _InteractiveNovelCardState extends State<_InteractiveNovelCard> {
   bool _hovered = false;
+  bool _hasCoverImage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncCoverExists();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InteractiveNovelCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.novel.frontCoverPath != widget.novel.frontCoverPath) {
+      _syncCoverExists();
+    }
+  }
+
+  void _syncCoverExists() {
+    final p = widget.novel.frontCoverPath;
+    _hasCoverImage = p != null && p.isNotEmpty && File(p).existsSync();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1276,7 +1332,8 @@ class _InteractiveNovelCardState extends State<_InteractiveNovelCard> {
     final baseCard = Theme.of(context).cardTheme.color ?? colorScheme.surface;
     final dividerColor = Theme.of(context).dividerColor;
 
-    return MouseRegion(
+    return RepaintBoundary(
+      child: MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
@@ -1299,8 +1356,7 @@ class _InteractiveNovelCardState extends State<_InteractiveNovelCard> {
             children: [
               Builder(
                 builder: (context) {
-                  final hasCoverImage = novel.frontCoverPath != null &&
-                      File(novel.frontCoverPath!).existsSync();
+                  final hasCoverImage = _hasCoverImage;
                   final headerBg = Color.alphaBlend(
                     colorScheme.primary.withOpacity(isDark ? 0.16 : 0.10),
                     baseCard,
@@ -1489,7 +1545,8 @@ class _InteractiveNovelCardState extends State<_InteractiveNovelCard> {
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
 

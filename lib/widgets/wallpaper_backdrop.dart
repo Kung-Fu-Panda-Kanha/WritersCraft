@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -23,21 +24,19 @@ class WallpaperBackdrop extends StatefulWidget {
 }
 
 class _WallpaperBackdropState extends State<WallpaperBackdrop>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _controller;
+    with WidgetsBindingObserver {
+  final ValueNotifier<double> _phase = ValueNotifier<double>(0.0);
+  Timer? _tickTimer;
   VideoPlayerController? _videoController;
   String? _loadedVideoPath;
   double _loadedSpeed = 1.0;
   bool _pausedForKeyboard = false;
+  bool _appBackgrounded = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: (28000 / widget.prefs.wallpaperSpeed.clamp(0.4, 2.0)).round()),
-    );
     _syncAnimationState();
     _syncVideoWallpaper();
   }
@@ -48,10 +47,18 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
             widget.prefs.customVideoPath!.isEmpty) &&
         (widget.prefs.customWallpaperPath == null ||
             widget.prefs.customWallpaperPath!.isEmpty);
-    if (needsAnim && !_pausedForKeyboard) {
-      if (!_controller.isAnimating) _controller.repeat();
+    if (needsAnim && !_pausedForKeyboard && !_appBackgrounded) {
+      if (_tickTimer == null) {
+        // 20fps ambient tick: cuts 120Hz GPU/CPU wallpaper work by ~83% so phone stays cool
+        _tickTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+          final speed = widget.prefs.wallpaperSpeed.clamp(0.4, 2.0);
+          final step = (50.0 / (28000.0 / speed));
+          _phase.value = (_phase.value + step) % 1.0;
+        });
+      }
     } else {
-      if (_controller.isAnimating) _controller.stop();
+      _tickTimer?.cancel();
+      _tickTimer = null;
     }
   }
 
@@ -59,9 +66,12 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
+      _appBackgrounded = true;
       _videoController?.pause();
-      if (_controller.isAnimating) _controller.stop();
+      _tickTimer?.cancel();
+      _tickTimer = null;
     } else if (state == AppLifecycleState.resumed) {
+      _appBackgrounded = false;
       if (!_pausedForKeyboard) {
         _videoController?.play();
         _syncAnimationState();
@@ -79,13 +89,6 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
         widget.prefs.videoPlaybackSpeed != _loadedSpeed) {
       _loadedSpeed = widget.prefs.videoPlaybackSpeed;
       _videoController!.setPlaybackSpeed(_loadedSpeed);
-    }
-    final targetMs = (28000 / widget.prefs.wallpaperSpeed.clamp(0.4, 2.0)).round();
-    if (_controller.duration?.inMilliseconds != targetMs) {
-      _controller.duration = Duration(milliseconds: targetMs);
-      if (_controller.isAnimating) {
-        _controller.repeat();
-      }
     }
     _syncAnimationState();
   }
@@ -125,7 +128,8 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
+    _tickTimer?.cancel();
+    _phase.dispose();
     _videoController?.dispose();
     super.dispose();
   }
@@ -140,7 +144,8 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
       _pausedForKeyboard = shouldPause;
       if (shouldPause) {
         _videoController?.pause();
-        if (_controller.isAnimating) _controller.stop();
+        _tickTimer?.cancel();
+        _tickTimer = null;
       } else {
         _videoController?.play();
         _syncAnimationState();
@@ -177,25 +182,34 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
             ),
           )
         else if (hasPhoto)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: prefs.wallpaperBlur,
-              sigmaY: prefs.wallpaperBlur,
-            ),
-            child: Image.file(
-              File(prefs.customWallpaperPath!),
-              fit: prefs.wallpaperFitCover ? BoxFit.cover : BoxFit.contain,
-              cacheWidth: 1080,
-            ),
+          RepaintBoundary(
+            child: prefs.wallpaperBlur > 0.1
+                ? ImageFiltered(
+                    imageFilter: ImageFilter.blur(
+                      sigmaX: prefs.wallpaperBlur,
+                      sigmaY: prefs.wallpaperBlur,
+                    ),
+                    child: Image.file(
+                      File(prefs.customWallpaperPath!),
+                      fit: prefs.wallpaperFitCover ? BoxFit.cover : BoxFit.contain,
+                      cacheWidth: 1080,
+                    ),
+                  )
+                : Image.file(
+                    File(prefs.customWallpaperPath!),
+                    fit: prefs.wallpaperFitCover ? BoxFit.cover : BoxFit.contain,
+                    cacheWidth: 1080,
+                  ),
           )
         else if (prefs.liveWallpaper != LiveWallpaperType.none)
           RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (_, __) => CustomPaint(
+            child: ValueListenableBuilder<double>(
+              valueListenable: _phase,
+              builder: (_, tVal, __) => CustomPaint(
+                isComplex: true,
                 painter: _HighCraftLiveWallpaperPainter(
                   type: prefs.liveWallpaper,
-                  t: _controller.value,
+                  t: tVal,
                   accent: Color(prefs.accentColorValue),
                   isDark: prefs.themePreset.isDark,
                 ),

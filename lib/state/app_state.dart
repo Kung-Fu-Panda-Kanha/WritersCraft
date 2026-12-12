@@ -360,6 +360,12 @@ class AppState extends ChangeNotifier {
     _storage.savePreferences(_prefs);
   }
 
+  void markWalkthroughCompleted() {
+    if (_prefs.hasCompletedWalkthrough) return;
+    _prefs.hasCompletedWalkthrough = true;
+    _storage.savePreferences(_prefs);
+  }
+
   void setThemePreset(AppThemePreset preset) {
     _prefs.themePreset = preset;
     _prefs.accentColorValue = preset.defaultAccentHex;

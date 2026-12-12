@@ -67,6 +67,7 @@ class _BookReaderViewState extends State<BookReaderView> {
   bool _indentParagraphs = false;
   bool _justify = true;
   bool _showAa = false;
+  final Map<String, TextSpan> _spanCache = {};
   bool _isSpeaking = false;
   double _ttsRate = 0.48;
   String _ttsLang = 'auto';
@@ -407,17 +408,20 @@ class _BookReaderViewState extends State<BookReaderView> {
     if (canDropCap) {
       final firstChar = chunk.substring(0, 1);
       final rest = chunk.substring(1);
-      final restSpan = MarkdownRichTextConverter.buildRichTextSpan(
-        chunk: rest,
-        chunkOffsetInPage: chunkOffset + 1,
-        pageSpans: page.spans,
-        baseStyle: baseStyle,
-        accentColor: accent,
-        brightness: brightness,
-        indentParagraphs: _indentParagraphs,
-      );
-      return SelectableText.rich(
-        TextSpan(
+      final cacheKey =
+        '${page.id}:${page.updatedAt.millisecondsSinceEpoch}:$chunkOffset:${chunk.length}:$_fontSize:$_lineHeight:$_bookFontPreset:$_dropCap:$_indentParagraphs:${baseStyle.color?.value}:${accent.value}';
+      if (_spanCache.length > 90) _spanCache.clear();
+      final builtSpan = _spanCache.putIfAbsent(cacheKey, () {
+        final restSpan = MarkdownRichTextConverter.buildRichTextSpan(
+          chunk: rest,
+          chunkOffsetInPage: chunkOffset + 1,
+          pageSpans: page.spans,
+          baseStyle: baseStyle,
+          accentColor: accent,
+          brightness: brightness,
+          indentParagraphs: _indentParagraphs,
+        );
+        return TextSpan(
           children: [
             TextSpan(
               text: firstChar,
@@ -430,13 +434,20 @@ class _BookReaderViewState extends State<BookReaderView> {
             ),
             restSpan,
           ],
-        ),
+        );
+      });
+      return Text.rich(
+        builtSpan,
         textAlign: _justify ? TextAlign.justify : TextAlign.left,
       );
     }
 
-    return SelectableText.rich(
-      MarkdownRichTextConverter.buildRichTextSpan(
+    final cacheKey =
+        '${page.id}:${page.updatedAt.millisecondsSinceEpoch}:$chunkOffset:${chunk.length}:$_fontSize:$_lineHeight:$_bookFontPreset:false:$_indentParagraphs:${baseStyle.color?.value}:${accent.value}';
+    if (_spanCache.length > 90) _spanCache.clear();
+    final builtSpan = _spanCache.putIfAbsent(
+      cacheKey,
+      () => MarkdownRichTextConverter.buildRichTextSpan(
         chunk: chunk,
         chunkOffsetInPage: chunkOffset,
         pageSpans: page.spans,
@@ -445,6 +456,9 @@ class _BookReaderViewState extends State<BookReaderView> {
         brightness: brightness,
         indentParagraphs: _indentParagraphs,
       ),
+    );
+    return Text.rich(
+      builtSpan,
       textAlign: _justify ? TextAlign.justify : TextAlign.left,
     );
   }
@@ -478,7 +492,10 @@ class _BookReaderViewState extends State<BookReaderView> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       color: bg,
-      child: Column(
+      child: SafeArea(
+        top: true,
+        bottom: false,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Running Book Header (glides away in immersive reading mode)
@@ -797,7 +814,8 @@ class _BookReaderViewState extends State<BookReaderView> {
                     },
                     itemBuilder: (context, i) {
                       final entry = entries[i];
-                      return Center(
+                      return RepaintBoundary(
+                        child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 640),
                           child: entry.isFrontCover
@@ -861,6 +879,7 @@ class _BookReaderViewState extends State<BookReaderView> {
                                         ),
                                       ],
                                     ),
+                        ),
                         ),
                       );
                     },
@@ -983,8 +1002,12 @@ class _BookReaderViewState extends State<BookReaderView> {
                               value: idx.toDouble(),
                               min: 0,
                               max: (entries.length - 1).toDouble(),
-                              divisions: entries.length - 1,
-                              onChanged: (v) => _goToPage(v.round()),
+                              onChanged: (v) {
+                                final target = v.round();
+                                if (target != _pageIndex) {
+                                  _pageController.jumpToPage(target);
+                                }
+                              },
                             ),
                           )
                         else ...[
@@ -1003,6 +1026,7 @@ class _BookReaderViewState extends State<BookReaderView> {
                   ),
           ),
         ],
+      ),
       ),
     );
   }

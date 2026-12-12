@@ -106,6 +106,7 @@ class StudioPreferences {
   List<Map<String, String>> customSlashCommands;
   bool quietEditorialMode;
   String lastSeenAppVersion;
+  bool hasCompletedWalkthrough;
 
   StudioPreferences({
     this.themePreset = AppThemePreset.obsidian,
@@ -155,6 +156,7 @@ class StudioPreferences {
     List<Map<String, String>>? customSlashCommands,
     this.quietEditorialMode = false,
     this.lastSeenAppVersion = '',
+    this.hasCompletedWalkthrough = false,
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
         customSlashCommands = customSlashCommands ?? [],
         soundtracks = soundtracks ?? <SoundtrackItem>[],
@@ -208,6 +210,7 @@ class StudioPreferences {
         'customSlashCommands': customSlashCommands,
         'quietEditorialMode': quietEditorialMode,
         'lastSeenAppVersion': lastSeenAppVersion,
+        'hasCompletedWalkthrough': hasCompletedWalkthrough,
       };
 
   factory StudioPreferences.fromJson(Map<String, dynamic> json) {
@@ -276,6 +279,7 @@ class StudioPreferences {
           .toList(),
       quietEditorialMode: json['quietEditorialMode'] == true,
       lastSeenAppVersion: json['lastSeenAppVersion'] as String? ?? '',
+      hasCompletedWalkthrough: json['hasCompletedWalkthrough'] == true,
     );
   }
 }

@@ -1001,7 +1001,12 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
-                    CraftAiSheet.show(context, widget.appState);
+                    CraftAiSheet.show(
+                      context,
+                      appState: widget.appState,
+                      novel: widget.appState.activeNovel,
+                      node: _activeNode,
+                    );
                   },
                   icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                   label: const Text('Open Full Craft AI Studio'),
@@ -1094,7 +1099,12 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                 FilledButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
-                    CraftAiSheet.show(context, widget.appState);
+                    CraftAiSheet.show(
+                      context,
+                      appState: widget.appState,
+                      novel: widget.appState.activeNovel,
+                      node: _activeNode,
+                    );
                   },
                   icon: const Icon(Icons.key_rounded, size: 17),
                   label: const Text('Connect Free AI Key to Unlock AI Shiori'),

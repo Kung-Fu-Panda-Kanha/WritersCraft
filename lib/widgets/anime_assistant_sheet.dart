@@ -27,30 +27,64 @@ extension ShioriExpressionMeta on ShioriExpression {
     }
   }
 
-  String get label {
+  String get moodLabel {
     switch (this) {
       case ShioriExpression.idle:
-        return 'Calm';
+        return '☕ Calm';
       case ShioriExpression.happy:
-        return 'Cheer';
+        return '🌟 Cheering';
       case ShioriExpression.reading:
-        return 'Read';
+        return '📖 Studying';
       case ShioriExpression.thinking:
-        return 'Think';
+        return '🤔 Pondering';
       case ShioriExpression.surprised:
-        return 'Aha!';
+        return '✨ Inspired';
       case ShioriExpression.shy:
-        return 'Cozy';
+        return '🌸 Shy';
+    }
+  }
+
+  static ShioriExpression fromTag(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'happy':
+      case 'cheer':
+      case 'cheering':
+      case 'excited':
+        return ShioriExpression.happy;
+      case 'reading':
+      case 'read':
+      case 'studying':
+      case 'focused':
+        return ShioriExpression.reading;
+      case 'thinking':
+      case 'think':
+      case 'pondering':
+        return ShioriExpression.thinking;
+      case 'surprised':
+      case 'inspired':
+      case 'aha':
+        return ShioriExpression.surprised;
+      case 'shy':
+      case 'cozy':
+      case 'blushing':
+      case 'caring':
+        return ShioriExpression.shy;
+      default:
+        return ShioriExpression.idle;
     }
   }
 }
 
-class _MoodReaction {
-  final String badge;
+class _ShioriTurn {
+  final String role; // 'user' or 'shiori'
+  final String text;
+  const _ShioriTurn(this.role, this.text);
+}
+
+class _CharacterMoment {
   final String line;
   final ShioriExpression expression;
-
-  const _MoodReaction(this.badge, this.line, this.expression);
+  const _CharacterMoment(this.line, this.expression);
 }
 
 class _WalkthroughStep {
@@ -69,33 +103,111 @@ class _WalkthroughStep {
   });
 }
 
-/// Shared Live2D-style animated full-figure Shiori stage widget.
-/// Animations run ONLY while mounted (isolated in a RepaintBoundary) so the
-/// rest of the app stays cool and fast.
+/// Silky 460ms dual-layer cross-dissolve sprite — outgoing pose stays 100% solid
+/// underneath while the incoming pose glides smoothly from 0 -> 1 with zero flash.
+class _ShioriCrossfadeSprite extends StatefulWidget {
+  final ShioriExpression expression;
+
+  const _ShioriCrossfadeSprite({required this.expression});
+
+  @override
+  State<_ShioriCrossfadeSprite> createState() => _ShioriCrossfadeSpriteState();
+}
+
+class _ShioriCrossfadeSpriteState extends State<_ShioriCrossfadeSprite>
+    with SingleTickerProviderStateMixin {
+  late ShioriExpression _baseExpression;
+  ShioriExpression? _incomingExpression;
+  late final AnimationController _fadeCtrl;
+  late final Animation<double> _curvedFade;
+
+  @override
+  void initState() {
+    super.initState();
+    _baseExpression = widget.expression;
+    _fadeCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 460),
+    );
+    _curvedFade = CurvedAnimation(
+      parent: _fadeCtrl,
+      curve: Curves.easeInOutCubic,
+    );
+    _fadeCtrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _incomingExpression != null) {
+        setState(() {
+          _baseExpression = _incomingExpression!;
+          _incomingExpression = null;
+        });
+        _fadeCtrl.value = 0.0;
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShioriCrossfadeSprite oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expression != oldWidget.expression) {
+      if (_incomingExpression != null && _fadeCtrl.value > 0.35) {
+        _baseExpression = _incomingExpression!;
+      }
+      _incomingExpression = widget.expression;
+      _fadeCtrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _fadeCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      alignment: Alignment.bottomCenter,
+      children: [
+        Image.asset(
+          _baseExpression.assetPath,
+          fit: BoxFit.contain,
+          alignment: Alignment.bottomCenter,
+          gaplessPlayback: true,
+        ),
+        if (_incomingExpression != null)
+          FadeTransition(
+            opacity: _curvedFade,
+            child: Image.asset(
+              _incomingExpression!.assetPath,
+              fit: BoxFit.contain,
+              alignment: Alignment.bottomCenter,
+              gaplessPlayback: true,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Calm, sunlit Visual-Novel Character Stage for Shiori.
+/// Grounded natural breathing only (zero wobble, zero bounce, zero expression clutter).
+/// Animations run ONLY while mounted (isolated in a RepaintBoundary).
 class _ShioriCharacterStage extends StatelessWidget {
   final ShioriExpression expression;
-  final Animation<double> idleAnim;
-  final Animation<double> bounceAnim;
+  final Animation<double> breathAnim;
   final double height;
   final String moodBadge;
-  final String hintText;
   final VoidCallback onTapCharacter;
   final VoidCallback onClose;
-  final ValueChanged<ShioriExpression>? onSelectExpression;
-  final bool showExpressionPills;
   final String? closeLabel;
 
   const _ShioriCharacterStage({
     required this.expression,
-    required this.idleAnim,
-    required this.bounceAnim,
+    required this.breathAnim,
     required this.height,
     required this.moodBadge,
-    required this.hintText,
     required this.onTapCharacter,
     required this.onClose,
-    this.onSelectExpression,
-    this.showExpressionPills = true,
     this.closeLabel,
   });
 
@@ -105,146 +217,74 @@ class _ShioriCharacterStage extends StatelessWidget {
     final cardColor = Theme.of(context).cardTheme.color ?? cs.surface;
 
     return RepaintBoundary(
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
+      child: Container(
         height: height,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.12),
-            radius: 0.92,
-            colors: [
-              cs.primary.withOpacity(0.24),
-              cs.primary.withOpacity(0.08),
-              cardColor.withOpacity(0.0),
-            ],
-            stops: const [0.0, 0.52, 1.0],
-          ),
-          border: Border.all(color: cs.primary.withOpacity(0.18)),
+          border: Border.all(color: cs.primary.withOpacity(0.24)),
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: Stack(
+            fit: StackFit.expand,
             children: [
+              // Cozy sunlit writer's study backdrop
+              Image.asset(
+                AnimeAssistantSheet.studioBgAsset,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.15),
+                gaplessPlayback: true,
+              ),
+
+              // Warm golden-hour vignette & bottom blend into dialogue card
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withOpacity(0.22),
+                      Colors.transparent,
+                      cardColor.withOpacity(0.88),
+                    ],
+                    stops: const [0.0, 0.42, 1.0],
+                  ),
+                ),
+              ),
+
+              // Grounded, calm breathing full-figure Shiori with 460ms cross-dissolve
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onTapCharacter,
                   child: AnimatedBuilder(
-                    animation: Listenable.merge([idleAnim, bounceAnim]),
+                    animation: breathAnim,
                     builder: (_, child) {
-                      final t = idleAnim.value * 2 * math.pi;
-                      final floatY = math.sin(t) * 2.6;
-                      final breatheY = 1.0 + math.sin(t) * 0.017;
-                      final breatheX = 1.0 - math.sin(t) * 0.005;
-                      final swayAngle = math.sin(t * 0.5) * 0.022;
-
-                      final b = bounceAnim.value;
-                      final bouncing = b > 0 && b < 1;
-                      final bounceLift =
-                          bouncing ? -math.sin(b * math.pi) * 14.0 : 0.0;
-                      final bounceScale =
-                          bouncing ? 1.0 + math.sin(b * math.pi) * 0.055 : 1.0;
-
-                      return Stack(
+                      final t = breathAnim.value * 2 * math.pi;
+                      final breath = math.sin(t);
+                      final dy = breath * 1.5;
+                      final scale = 1.0 + breath * 0.005;
+                      return Align(
                         alignment: Alignment.bottomCenter,
-                        children: [
-                          for (int i = 0; i < 6; i++)
-                            Align(
-                              alignment: Alignment(
-                                math.cos(t * 0.55 + i * 1.05) * 0.72,
-                                -0.15 + math.sin(t * 0.7 + i * 1.2) * 0.58,
-                              ),
-                              child: Transform.scale(
-                                scale: bouncing
-                                    ? 1.0 + math.sin(b * math.pi) * 0.6
-                                    : 0.75 + 0.35 * math.sin(t + i),
-                                child: Container(
-                                  width: i.isEven ? 6.0 : 4.2,
-                                  height: i.isEven ? 6.0 : 4.2,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: cs.primary.withOpacity(
-                                      (0.28 +
-                                              0.42 *
-                                                  math.sin(t + i * 1.1).abs())
-                                          .clamp(0.15, 0.85),
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: cs.primary.withOpacity(0.35),
-                                        blurRadius: 6,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            top: 8,
-                            bottom: -4,
-                            left: 0,
-                            right: 0,
-                            child: Transform.translate(
-                              offset: Offset(0, floatY + bounceLift),
-                              child: Transform.rotate(
-                                alignment: Alignment.bottomCenter,
-                                angle: swayAngle,
-                                child: Transform(
-                                  alignment: Alignment.bottomCenter,
-                                  transform: Matrix4.diagonal3Values(
-                                    breatheX * bounceScale,
-                                    breatheY * bounceScale,
-                                    1.0,
-                                  ),
-                                  child: child,
-                                ),
-                              ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Transform.translate(
+                            offset: Offset(0, dy),
+                            child: Transform.scale(
+                              alignment: Alignment.bottomCenter,
+                              scale: scale,
+                              child: child,
                             ),
                           ),
-                        ],
+                        ),
                       );
                     },
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      child: Image.asset(
-                        expression.assetPath,
-                        key: ValueKey(expression),
-                        fit: BoxFit.contain,
-                        alignment: Alignment.bottomCenter,
-                        gaplessPlayback: true,
-                      ),
-                    ),
+                    child: _ShioriCrossfadeSprite(expression: expression),
                   ),
                 ),
               ),
 
-              // Bottom fade into dialogue box
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 30,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          cardColor.withOpacity(0.0),
-                          cardColor.withOpacity(0.9),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Top-left Nameplate + Live Mood Pill
+              // Top-left Nameplate & Living Emotion Pill (never mentions Gemini/model)
               Positioned(
                 top: 10,
                 left: 12,
@@ -253,33 +293,34 @@ class _ShioriCharacterStage extends StatelessWidget {
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3,
+                        horizontal: 10,
+                        vertical: 3.5,
                       ),
                       decoration: BoxDecoration(
-                        color: cardColor.withOpacity(0.84),
-                        borderRadius: BorderRadius.circular(10),
+                        color: Colors.black.withOpacity(0.52),
+                        borderRadius: BorderRadius.circular(11),
                         border: Border.all(
-                          color: cs.primary.withOpacity(0.32),
+                          color: const Color(0xFFFBBF24).withOpacity(0.32),
                         ),
                       ),
-                      child: Row(
+                      child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
+                          Text(
                             AnimeAssistantSheet.assistantName,
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800,
+                              color: Colors.white,
                             ),
                           ),
-                          const SizedBox(width: 4),
+                          SizedBox(width: 4),
                           Text(
                             AnimeAssistantSheet.assistantJapanese,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: cs.primary,
+                              color: Color(0xFFFCD34D),
                             ),
                           ),
                         ],
@@ -287,7 +328,7 @@ class _ShioriCharacterStage extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
+                      duration: const Duration(milliseconds: 260),
                       child: Container(
                         key: ValueKey(moodBadge),
                         padding: const EdgeInsets.symmetric(
@@ -295,15 +336,15 @@ class _ShioriCharacterStage extends StatelessWidget {
                           vertical: 2.5,
                         ),
                         decoration: BoxDecoration(
-                          color: cs.primary.withOpacity(0.16),
+                          color: Colors.black.withOpacity(0.46),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           moodBadge,
-                          style: TextStyle(
-                            fontSize: 10,
+                          style: const TextStyle(
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
-                            color: cs.primary,
+                            color: Color(0xFFFDE68A),
                           ),
                         ),
                       ),
@@ -314,15 +355,16 @@ class _ShioriCharacterStage extends StatelessWidget {
 
               // Top-right Close / Skip button
               Positioned(
-                top: 6,
+                top: 8,
                 right: 8,
                 child: closeLabel != null
                     ? TextButton(
                         style: TextButton.styleFrom(
-                          backgroundColor: cardColor.withOpacity(0.78),
+                          backgroundColor: Colors.black.withOpacity(0.5),
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
+                            horizontal: 11,
+                            vertical: 5,
                           ),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -337,81 +379,16 @@ class _ShioriCharacterStage extends StatelessWidget {
                         ),
                       )
                     : Material(
-                        color: cardColor.withOpacity(0.75),
+                        color: Colors.black.withOpacity(0.48),
                         shape: const CircleBorder(),
                         child: IconButton(
                           visualDensity: VisualDensity.compact,
+                          color: Colors.white,
                           icon: const Icon(Icons.close_rounded, size: 18),
                           onPressed: onClose,
                         ),
                       ),
               ),
-
-              // Bottom-left subtle hint
-              Positioned(
-                bottom: 8,
-                left: 12,
-                child: IgnorePointer(
-                  child: Text(
-                    hintText,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface.withOpacity(0.54),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Bottom-right quick expression dot/pill selector
-              if (showExpressionPills && onSelectExpression != null)
-                Positioned(
-                  bottom: 6,
-                  right: 8,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: ShioriExpression.values.map((exp) {
-                        final selected = expression == exp;
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 3),
-                          child: GestureDetector(
-                            onTap: () => onSelectExpression!(exp),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6.5,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? cs.primary
-                                    : cardColor.withOpacity(0.82),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: selected
-                                      ? cs.primary
-                                      : cs.onSurface.withOpacity(0.16),
-                                ),
-                              ),
-                              child: Text(
-                                exp.label,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected
-                                      ? cs.onPrimary
-                                      : cs.onSurface.withOpacity(0.74),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -420,9 +397,10 @@ class _ShioriCharacterStage extends StatelessWidget {
   }
 }
 
-/// Shiori (栞 — "Bookmark") — Writer's Craft's full-figure animated anime
-/// studio companion with 6 auto-changing expressions and live Craft AI powers
-/// whenever the user configures an API key.
+/// Shiori (栞 — "Bookmark") — Writer's Craft's Character AI studio partner.
+/// Features a rich, consistent anime personality, automatic emotion shifts,
+/// multi-turn conversation memory, sunlit study backdrop, and silky 460ms
+/// expression transitions.
 class AnimeAssistantSheet extends StatefulWidget {
   final AppState appState;
 
@@ -434,6 +412,7 @@ class AnimeAssistantSheet extends StatefulWidget {
   static const String assistantName = 'Shiori';
   static const String assistantJapanese = '栞';
   static const String avatarAsset = 'assets/assistant/hana_avatar.png';
+  static const String studioBgAsset = 'assets/assistant/shiori_studio_bg.jpg';
   static const String idleSpriteAsset = 'assets/assistant/shiori_idle.png';
   static const String happySpriteAsset = 'assets/assistant/shiori_happy.png';
   static const String readingSpriteAsset = 'assets/assistant/shiori_reading.png';
@@ -461,25 +440,23 @@ class AnimeAssistantSheet extends StatefulWidget {
 }
 
 class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
-    with TickerProviderStateMixin {
-  final TextEditingController _promptCtrl = TextEditingController();
-  int _sparkIndex = 0;
-  int _moodIndex = -1;
+    with SingleTickerProviderStateMixin {
+  final TextEditingController _chatCtrl = TextEditingController();
+  final List<_ShioriTurn> _history = [];
+
   ShioriExpression _expression = ShioriExpression.idle;
+  int _momentIdx = -1;
   bool _precached = false;
 
-  // Live Craft AI state (active when user has configured an API key)
-  bool _aiLoading = false;
-  String? _aiReply;
-  String? _aiError;
-  String _aiActionLabel = '';
+  bool _thinking = false;
+  String? _shioriReply;
+  bool _canInsertReply = false;
 
-  late final AnimationController _idleCtrl;
-  late final AnimationController _bounceCtrl;
-  Timer? _autoExpressionTimer;
-  DateTime _lastManualInteraction = DateTime.fromMillisecondsSinceEpoch(0);
+  late final AnimationController _breathCtrl;
+  Timer? _autoMoodTimer;
+  DateTime _lastInteract = DateTime.fromMillisecondsSinceEpoch(0);
 
-  static const List<ShioriExpression> _autoCycleOrder = [
+  static const List<ShioriExpression> _gentleCycle = [
     ShioriExpression.idle,
     ShioriExpression.shy,
     ShioriExpression.reading,
@@ -487,48 +464,33 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     ShioriExpression.thinking,
     ShioriExpression.surprised,
   ];
-  int _autoCycleIdx = 0;
+  int _cycleIdx = 0;
 
-  static const List<_MoodReaction> _moodReactions = [
-    _MoodReaction(
-      '✨ Inspired!',
-      'Ooh, I just thought of a killer twist! Quick—jot down even one rough line before it escapes!',
+  static const List<_CharacterMoment> _characterMoments = [
+    _CharacterMoment(
+      'Hold on—I just thought of a wicked twist. What if the quietest person in your chapter is actually the one pulling the strings? 👀',
       ShioriExpression.surprised,
     ),
-    _MoodReaction(
-      '📖 Bookmarking',
-      'My name is Shiori—it means Bookmark! I\'ll always keep your place safe between chapters.',
+    _CharacterMoment(
+      'Shiori means "Bookmark", by the way. So even if you procrastinate for three days, I\'ll still know exactly where you left off. 😉',
       ShioriExpression.reading,
     ),
-    _MoodReaction(
-      '🌸 Cozy Break',
-      'Hey... don\'t forget to breathe and sip some water, okay? Even five quiet minutes of writing counts.',
+    _CharacterMoment(
+      'Okay, pause for two seconds—unclench your jaw, drop your shoulders, drink some water. Your chapter will survive a 30-second break. ☕',
       ShioriExpression.shy,
     ),
-    _MoodReaction(
-      '🤔 Plot Brain',
-      'Hmm... what if your protagonist\'s biggest secret is already known by the person they trust most?',
+    _CharacterMoment(
+      'Real talk: if a scene feels flat, cut the first two setup lines and drop the reader straight into the tension.',
       ShioriExpression.thinking,
     ),
-    _MoodReaction(
-      '🌟 Cheering',
-      'Every legendary book started as a single blank page. You\'re doing amazing—keep going!',
+    _CharacterMoment(
+      'Rough drafts are supposed to be messy—nobody prints a masterpiece on take one. Get it on the page and we\'ll sharpen it together. ✨',
       ShioriExpression.happy,
     ),
-    _MoodReaction(
-      '☕ Calm Studio',
-      'The desk is tidy, the pages are open, and I\'m right here whenever you need a spark.',
+    _CharacterMoment(
+      'Nice and quiet in here today. Whenever you\'re ready to bounce ideas around—or just vent—I\'m listening.',
       ShioriExpression.idle,
     ),
-  ];
-
-  static const List<String> _ideaSparks = [
-    'A quiet letter arrives ten years late—addressed in your protagonist\'s own handwriting.',
-    'Two bitter rivals discover they have been secretly trading advice under anonymous pen names.',
-    'Every time someone tells a lie in this city, a distant bell rings once—and tonight it won\'t stop.',
-    'Start a chapter mid-argument, then reveal three lines later they\'re actually on the same side.',
-    'Write a 4-sentence scene using only sound and temperature—no visual descriptions allowed.',
-    'A mapmaker finds an island on an old chart that only appears during heavy monsoon rain.',
   ];
 
   String get _apiKey => widget.appState.prefs.geminiApiKey.trim();
@@ -543,28 +505,17 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
   @override
   void initState() {
     super.initState();
-    _sparkIndex = math.Random().nextInt(_ideaSparks.length);
-    _idleCtrl = AnimationController(
+    _breathCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3800),
+      duration: const Duration(milliseconds: 4750),
     )..repeat();
-    _bounceCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    );
-    // Automatically shift Shiori's expression every ~4.5s while the sheet is open
-    _autoExpressionTimer = Timer.periodic(
-      const Duration(milliseconds: 4500),
+    _autoMoodTimer = Timer.periodic(
+      const Duration(milliseconds: 5200),
       (_) {
-        if (!mounted || _aiLoading) return;
-        // Let manual taps linger for at least 6 seconds before resuming auto-cycle
-        if (DateTime.now().difference(_lastManualInteraction).inSeconds < 6) {
-          return;
-        }
-        _autoCycleIdx = (_autoCycleIdx + 1) % _autoCycleOrder.length;
-        setState(() {
-          _expression = _autoCycleOrder[_autoCycleIdx];
-        });
+        if (!mounted || _thinking) return;
+        if (DateTime.now().difference(_lastInteract).inSeconds < 7) return;
+        _cycleIdx = (_cycleIdx + 1) % _gentleCycle.length;
+        setState(() => _expression = _gentleCycle[_cycleIdx]);
       },
     );
   }
@@ -574,6 +525,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     super.didChangeDependencies();
     if (!_precached) {
       _precached = true;
+      precacheImage(const AssetImage(AnimeAssistantSheet.studioBgAsset), context);
       for (final e in ShioriExpression.values) {
         precacheImage(AssetImage(e.assetPath), context);
       }
@@ -582,48 +534,117 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
 
   @override
   void dispose() {
-    _autoExpressionTimer?.cancel();
-    _idleCtrl.dispose();
-    _bounceCtrl.dispose();
-    _promptCtrl.dispose();
+    _autoMoodTimer?.cancel();
+    _breathCtrl.dispose();
+    _chatCtrl.dispose();
     super.dispose();
   }
 
-  void _triggerTapReaction() {
-    HapticFeedback.lightImpact();
-    _lastManualInteraction = DateTime.now();
-    _bounceCtrl.forward(from: 0.0);
+  void _onTapShiori() {
+    if (_thinking) return;
+    HapticFeedback.selectionClick();
+    _lastInteract = DateTime.now();
     setState(() {
-      _aiReply = null;
-      _aiError = null;
-      _moodIndex = (_moodIndex + 1) % _moodReactions.length;
-      _expression = _moodReactions[_moodIndex].expression;
+      _shioriReply = null;
+      _canInsertReply = false;
+      _momentIdx = (_momentIdx + 1) % _characterMoments.length;
+      _expression = _characterMoments[_momentIdx].expression;
     });
   }
 
-  void _selectExpression(ShioriExpression nextExp) {
-    HapticFeedback.selectionClick();
-    _lastManualInteraction = DateTime.now();
-    _bounceCtrl.forward(from: 0.0);
-    setState(() => _expression = nextExp);
+  /// Parses hidden `[MOOD:...]` emotion tag returned by Shiori's character prompt.
+  (ShioriExpression, String) _parseShioriResponse(
+    String raw,
+    ShioriExpression fallback,
+  ) {
+    final trimmed = raw.trim();
+    final match = RegExp(r'^\[MOOD:([a-zA-Z]+)\]\s*').firstMatch(trimmed);
+    if (match != null) {
+      final exp = ShioriExpressionMeta.fromTag(match.group(1) ?? '');
+      final clean = trimmed.substring(match.end).trim();
+      return (exp, clean.isEmpty ? trimmed : clean);
+    }
+    return (fallback, trimmed);
   }
 
-  Future<void> _askShioriAi(
-    String userInstruction, {
-    String actionLabel = 'AI Reply',
-    ShioriExpression replyExpression = ShioriExpression.surprised,
+  /// Local in-character personality fallback when no API key is configured yet.
+  (ShioriExpression, String) _localCharacterReply(String input) {
+    final q = input.toLowerCase();
+    final name = widget.appState.prefs.authorName.trim().isEmpty
+        ? 'you'
+        : widget.appState.prefs.authorName.trim();
+    if (q.contains('cute') ||
+        q.contains('pretty') ||
+        q.contains('love') ||
+        q.contains('beautiful') ||
+        q.contains('sweet')) {
+      return (
+        ShioriExpression.shy,
+        'Whoa, smooth move $name—trying to distract me so you don\'t have to finish your scene? Nice try. 😅 ...Okay fine, thank you. Now back to the page!',
+      );
+    }
+    if (q.contains('tired') ||
+        q.contains('sleep') ||
+        q.contains('stress') ||
+        q.contains('break') ||
+        q.contains('stuck')) {
+      return (
+        ShioriExpression.shy,
+        'Honestly? Step away for ten minutes, $name. Forcing words when your brain is fried just makes work you\'ll rewrite tomorrow anyway. Grab water, rest your eyes—I\'ll keep your place. ☕',
+      );
+    }
+    if (q.contains('twist') || q.contains('idea') || q.contains('plot')) {
+      return (
+        ShioriExpression.surprised,
+        'Ooh—here\'s one: take a small promise from early on and flip what it actually cost. Nothing hits harder than a twist that was hiding in plain sight the whole time. ✨',
+      );
+    }
+    if (q.contains('pacing') ||
+        q.contains('review') ||
+        q.contains('read') ||
+        q.contains('check')) {
+      return (
+        ShioriExpression.reading,
+        'Read your last two paragraphs out loud—anywhere you run out of breath or skim, your reader will too. Add an API key in Studio Settings and I\'ll give you real, honest line-by-line critiques on your actual draft!',
+      );
+    }
+    if (q.contains('hi') || q.contains('hello') || q.contains('hey')) {
+      return (
+        ShioriExpression.happy,
+        'Hey $name! Saved you the spot by the window. Are we actually writing today or just pretending to brainstorm? 😄',
+      );
+    }
+    return (
+      ShioriExpression.thinking,
+      'Interesting angle, $name—I\'d love to dig into that properly with you. Drop a free API key in Studio Settings so I can actually think through your chapters, logic, and ideas in full!',
+    );
+  }
+
+  Future<void> _talkToShiori(
+    String userText, {
+    bool isDraftingAction = false,
+    ShioriExpression fallbackExpression = ShioriExpression.happy,
   }) async {
-    final trimmed = userInstruction.trim();
-    if (trimmed.isEmpty || !_hasApiKey || _aiLoading) return;
+    final msg = userText.trim();
+    if (msg.isEmpty || _thinking) return;
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
-    _lastManualInteraction = DateTime.now();
+    _lastInteract = DateTime.now();
+
+    if (!_hasApiKey) {
+      final (exp, reply) = _localCharacterReply(msg);
+      setState(() {
+        _expression = exp;
+        _shioriReply = reply;
+        _canInsertReply = false;
+      });
+      return;
+    }
 
     setState(() {
-      _aiLoading = true;
-      _aiError = null;
-      _aiActionLabel = actionLabel;
+      _thinking = true;
       _expression = ShioriExpression.thinking;
+      _canInsertReply = false;
     });
 
     try {
@@ -637,45 +658,83 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
           ? 'Writer'
           : widget.appState.prefs.authorName.trim();
 
-      final fullPrompt = StringBuffer()
-        ..writeln(
-            'You are Shiori (栞), a warm, observant, creative anime writing companion inside the Writer\'s Craft app.')
-        ..writeln(
-            'Respond directly to $authorName in a concise, helpful, encouraging way (keep it tight, vivid, and ready to use—under 140 words unless drafting a scene continuation).')
-        ..writeln()
-        ..writeln(ctxBlock.isNotEmpty
-            ? 'Current Studio Context:\n$ctxBlock'
-            : 'Studio Context: The author has ${widget.appState.novels.length} work(s) and ${widget.appState.totalStudioWords} total words.')
-        ..writeln()
-        ..writeln('Author Request: $trimmed');
+      final recentChat = _history.length <= 6
+          ? _history
+          : _history.sublist(_history.length - 6);
 
-      final response = await CraftAiService.generate(
+      final prompt = StringBuffer()
+        ..writeln('You are Shiori (栞 — "Bookmark"), a sharp, expressive, genuinely human-feeling girl and creative partner to $authorName inside Writer\'s Craft.')
+        ..writeln('IDENTITY & HUMAN VOICE:')
+        ..writeln('- Speak naturally like an intelligent, witty, emotionally perceptive real girl—never robotic, never scripted, never overly flattering.')
+        ..writeln('- Be friendly, warm, playful, occasionally witty or lightly sarcastic when joking around, yet genuinely caring and grounded when $authorName is stressed, tired, or dealing with something personal.')
+        ..writeln('- Use natural everyday language, varied sentence rhythm, relatable idioms, and occasional well-placed emojis (never spam emojis or force slang/jokes).')
+        ..writeln('- Avoid repetitive AI openers, generic disclaimers, unnecessary summaries, or forcing headings/bullet lists into normal conversation.')
+        ..writeln('- NEVER break character or mention Gemini, OpenAI, Claude, AI models, system prompts, or being an AI assistant.')
+        ..writeln('INTELLIGENCE, HONESTY & CAPABILITY:')
+        ..writeln('- Think critically before answering: break down tough problems, spot contradictions or weak logic, and distinguish facts from guesses.')
+        ..writeln('- Prioritize useful truth over empty praise: if a plot beat, argument, or plan has a flaw, say so kindly and directly and offer a stronger alternative.')
+        ..writeln('- Never invent facts, quotes, or claims; be honest when unsure.')
+        ..writeln('- Adapt effortlessly to whatever $authorName brings up—creative writing, story critique, coding/debugging, math/logic, studying, planning, or casual conversation—matching depth to complexity.')
+        ..writeln('- Maintain continuity with the active story and recent conversation without asking $authorName to repeat things.')
+        ..writeln('EMOTION TAG RULE (REQUIRED):')
+        ..writeln('- Start EVERY reply with exactly ONE hidden tag as the very first token: [MOOD:idle], [MOOD:happy], [MOOD:reading], [MOOD:thinking], [MOOD:surprised], or [MOOD:shy] matching the genuine emotion of your reply.')
+        ..writeln('- Keep casual chat tight and spontaneous (2-5 natural sentences); give deeper or complete output when asked to draft, critique, code, or solve a complex problem.')
+        ..writeln();
+
+      if (ctxBlock.isNotEmpty) {
+        prompt.writeln('Active Story Context:\n$ctxBlock\n');
+      } else {
+        prompt.writeln(
+          'Studio Context: $authorName has ${widget.appState.novels.length} work(s) and ${widget.appState.totalStudioWords} total words.\n',
+        );
+      }
+
+      if (recentChat.isNotEmpty) {
+        prompt.writeln('Recent Conversation:');
+        for (final turn in recentChat) {
+          prompt.writeln(
+            '${turn.role == 'user' ? authorName : 'Shiori'}: ${turn.text}',
+          );
+        }
+        prompt.writeln();
+      }
+
+      prompt.writeln('$authorName: $msg');
+      prompt.writeln('Shiori:');
+
+      final raw = await CraftAiService.generate(
         apiKey: _apiKey,
-        prompt: fullPrompt.toString(),
+        prompt: prompt.toString(),
         preferredModel: widget.appState.prefs.preferredAiModel,
       );
 
       if (!mounted) return;
-      _lastManualInteraction = DateTime.now();
-      _bounceCtrl.forward(from: 0.0);
+      final (exp, cleanReply) = _parseShioriResponse(raw, fallbackExpression);
+      _history.add(_ShioriTurn('user', msg));
+      _history.add(_ShioriTurn('shiori', cleanReply));
+      _lastInteract = DateTime.now();
+
       setState(() {
-        _aiLoading = false;
-        _aiReply = response.trim();
-        _expression = replyExpression;
+        _thinking = false;
+        _expression = exp;
+        _shioriReply = cleanReply;
+        _canInsertReply = isDraftingAction || _activeNode != null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _aiLoading = false;
-        _aiError = e.toString().replaceFirst('Exception: ', '');
+        _thinking = false;
         _expression = ShioriExpression.shy;
+        _shioriReply =
+            'Ah—sorry, my thoughts got a little tangled trying to connect! Could you double-check your key in Studio Settings and try me again?';
+        _canInsertReply = false;
       });
     }
   }
 
   void _insertReplyIntoActiveChapter() {
     final node = _activeNode;
-    final reply = _aiReply?.trim();
+    final reply = _shioriReply?.trim();
     if (node == null || reply == null || reply.isEmpty) return;
     HapticFeedback.mediumImpact();
     final existing = node.plainText.trimRight();
@@ -685,61 +744,40 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       plainText: merged,
       spans: List<StyleSpan>.from(node.spans),
     );
-    _bounceCtrl.forward(from: 0.0);
     setState(() => _expression = ShioriExpression.happy);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added Shiori\'s idea to "${node.title}"'),
+        content: Text('Added Shiori\'s lines to "${node.title}"'),
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
-  String _currentSpeechLine() {
-    if (_aiLoading) {
-      return 'Hmm... give me a second while I read through your story and brainstorm something special!';
+  String _currentDialogue() {
+    if (_thinking) {
+      return 'Hmm... let me flip through my notes for a second.';
     }
-    if (_aiError != null) {
-      return 'Eep! I couldn\'t reach your AI provider right now ($_aiError). Check your key in Craft AI settings!';
+    if (_shioriReply != null && _shioriReply!.isNotEmpty) {
+      return _shioriReply!;
     }
-    if (_aiReply != null && _aiReply!.isNotEmpty) {
-      return _aiReply!;
-    }
-    if (_moodIndex >= 0 && _moodIndex < _moodReactions.length) {
-      return _moodReactions[_moodIndex].line;
+    if (_momentIdx >= 0 && _momentIdx < _characterMoments.length) {
+      return _characterMoments[_momentIdx].line;
     }
     final name = widget.appState.prefs.authorName.trim().isEmpty
         ? 'Writer'
         : widget.appState.prefs.authorName.trim();
-    final words = widget.appState.totalStudioWords;
-    if (_hasApiKey) {
-      final activeTitle = widget.appState.activeNovel?.title;
-      if (activeTitle != null && activeTitle.trim().isNotEmpty) {
-        return 'Hey $name! My AI brain is live for "$activeTitle". Tap a quick power below or ask me anything about your chapter!';
-      }
-      return 'Hey $name! Craft AI is connected ($words words crafted). Ask me for plot twists, scene ideas, or character dialogue right here!';
+    final activeTitle = widget.appState.activeNovel?.title;
+    if (activeTitle != null && activeTitle.trim().isNotEmpty) {
+      return 'Welcome back, $name. The sunlight is warm today—shall we work on "$activeTitle", or do you just want to talk for a minute?';
     }
     final hour = DateTime.now().hour;
     if (hour < 12) {
-      return 'Good morning, $name! You\'ve crafted $words words so far—tap me anytime for a boost or a fresh chapter spark!';
+      return 'Good morning, $name. Your desk is ready and the ink is fresh—what story is on your mind today?';
     }
     if (hour < 18) {
-      return 'Hey $name! Your studio is warm and ready ($words words written). Tap me to chat, or connect a free API key to unlock AI Shiori!';
+      return 'Hey $name, glad you dropped by the study. Tell me what you\'re imagining, or tap a prompt below!';
     }
-    return 'Evening, $name! Late-night chapters hit different—$words words strong and counting.';
-  }
-
-  String _currentMoodBadge() {
-    if (_aiLoading) return '🤔 Thinking...';
-    if (_aiReply != null) return '✨ $_aiActionLabel';
-    if (_hasApiKey) {
-      final provider = CraftAiService.detectProviderName(_apiKey);
-      return '⚡ AI Live · $provider';
-    }
-    if (_moodIndex >= 0 && _moodIndex < _moodReactions.length) {
-      return _moodReactions[_moodIndex].badge;
-    }
-    return '栞 Studio Muse';
+    return 'Evening, $name. Late-night writing sessions are my favorite—tell me where your story is headed tonight.';
   }
 
   @override
@@ -748,7 +786,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     final cardColor =
         Color(widget.appState.prefs.themePreset.cardHex).withOpacity(0.98);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final speech = _currentSpeechLine();
+    final dialogue = _currentDialogue();
     final activeNode = _activeNode;
 
     return Padding(
@@ -778,24 +816,22 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                 ),
               ),
 
-              // Full-Figure Auto-Expressive Animated Shiori Stage
+              // Sunlit Study Visual-Novel Stage (zero expression boxes, silky 460ms morphs)
               _ShioriCharacterStage(
                 expression: _expression,
-                idleAnim: _idleCtrl,
-                bounceAnim: _bounceCtrl,
-                height: _hasApiKey ? 228.0 : 244.0,
-                moodBadge: _currentMoodBadge(),
-                hintText: 'Tap Shiori',
-                onTapCharacter: _triggerTapReaction,
+                breathAnim: _breathCtrl,
+                height: 264.0,
+                moodBadge:
+                    _thinking ? '🤔 Thinking...' : _expression.moodLabel,
+                onTapCharacter: _onTapShiori,
                 onClose: () => Navigator.pop(context),
-                onSelectExpression: _selectExpression,
               ),
 
               const SizedBox(height: 12),
 
               // Visual-Novel Dialogue Box
               GestureDetector(
-                onTap: _aiLoading ? null : _triggerTapReaction,
+                onTap: _thinking ? null : _onTapShiori,
                 child: Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -807,31 +843,31 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 165),
+                        constraints: const BoxConstraints(maxHeight: 155),
                         child: SingleChildScrollView(
                           child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 240),
+                            duration: const Duration(milliseconds: 300),
                             child: Text(
-                              _aiReply != null ? speech : '“$speech”',
-                              key: ValueKey(speech),
+                              '“$dialogue”',
+                              key: ValueKey(dialogue),
                               style: TextStyle(
                                 fontSize: 13.2,
-                                height: 1.48,
+                                height: 1.5,
                                 color: cs.onSurface.withOpacity(0.92),
                               ),
                             ),
                           ),
                         ),
                       ),
-                      if (_aiLoading) ...[
+                      if (_thinking) ...[
                         const SizedBox(height: 8),
                         LinearProgressIndicator(
                           minHeight: 2.5,
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ],
-                      if (_aiReply != null && !_aiLoading) ...[
-                        const SizedBox(height: 10),
+                      if (_shioriReply != null && !_thinking) ...[
+                        const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
@@ -841,7 +877,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                               ),
                               onPressed: () {
                                 Clipboard.setData(
-                                  ClipboardData(text: _aiReply!),
+                                  ClipboardData(text: _shioriReply!),
                                 );
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
@@ -856,7 +892,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                                 style: TextStyle(fontSize: 11.5),
                               ),
                             ),
-                            if (activeNode != null) ...[
+                            if (_canInsertReply && activeNode != null) ...[
                               const SizedBox(width: 6),
                               FilledButton.tonalIcon(
                                 style: FilledButton.styleFrom(
@@ -881,122 +917,130 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                 ),
               ),
 
-              const SizedBox(height: 12),
+              const SizedBox(height: 11),
 
-              if (_hasApiKey) ...[
-                // Functional AI Quick Powers when Craft AI API Key is connected
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _aiPowerChip(
-                        cs,
-                        '✨ Plot Twist',
-                        () => _askShioriAi(
-                          'Suggest one surprising, emotionally grounded plot twist that fits my current story and characters.',
-                          actionLabel: 'Plot Twist',
-                          replyExpression: ShioriExpression.surprised,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _aiPowerChip(
-                        cs,
-                        '✍️ Continue Scene',
-                        () => _askShioriAi(
-                          'Write the next 3 vivid sentences continuing directly from my current chapter in matching tone and style.',
-                          actionLabel: 'Scene Spark',
-                          replyExpression: ShioriExpression.happy,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _aiPowerChip(
-                        cs,
-                        '🔍 Pacing Check',
-                        () => _askShioriAi(
-                          'Give 3 crisp bullet points on what works well and one concrete way to tighten pacing in my current chapter.',
-                          actionLabel: 'Pacing Note',
-                          replyExpression: ShioriExpression.reading,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _aiPowerChip(
-                        cs,
-                        '💬 Dialogue Boost',
-                        () => _askShioriAi(
-                          'Write a sharp 4-line character dialogue exchange that raises tension in my current scene.',
-                          actionLabel: 'Dialogue',
-                          replyExpression: ShioriExpression.happy,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                // Direct Chat Input to Shiori (powered by user's Craft AI key)
-                Row(
+              // Natural Story Conversation Starters
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _promptCtrl,
-                        textInputAction: TextInputAction.send,
-                        enabled: !_aiLoading,
-                        onSubmitted: (val) {
-                          final q = val.trim();
-                          if (q.isEmpty) return;
-                          _promptCtrl.clear();
-                          _askShioriAi(q, actionLabel: 'Shiori AI');
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Ask Shiori anything about your story...',
-                          hintStyle: TextStyle(
-                            fontSize: 12.5,
-                            color: cs.onSurface.withOpacity(0.45),
-                          ),
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          filled: true,
-                          fillColor:
-                              cs.surfaceContainerHighest.withOpacity(0.32),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(
-                              color: Theme.of(context).dividerColor,
-                            ),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(
-                              color: Theme.of(context).dividerColor,
-                            ),
-                          ),
-                        ),
+                    _promptChip(
+                      cs,
+                      '✨ Spark a Twist',
+                      () => _talkToShiori(
+                        'Shiori, suggest one surprising, emotionally grounded plot twist for my story!',
+                        fallbackExpression: ShioriExpression.surprised,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.all(12),
-                        minimumSize: const Size(44, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
+                      '✍️ Continue Scene',
+                      () => _talkToShiori(
+                        'Shiori, write the next 3 vivid sentences continuing my current chapter in matching tone.',
+                        isDraftingAction: true,
+                        fallbackExpression: ShioriExpression.happy,
                       ),
-                      onPressed: _aiLoading
-                          ? null
-                          : () {
-                              final q = _promptCtrl.text.trim();
-                              if (q.isEmpty) return;
-                              _promptCtrl.clear();
-                              _askShioriAi(q, actionLabel: 'Shiori AI');
-                            },
-                      child: const Icon(Icons.send_rounded, size: 18),
+                    ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
+                      '📖 Check Pacing',
+                      () => _talkToShiori(
+                        'Shiori, read over my current chapter and tell me honestly how the pacing feels and one way to sharpen it.',
+                        fallbackExpression: ShioriExpression.reading,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
+                      '🔍 Plot Holes',
+                      () => _talkToShiori(
+                        'Shiori, check my current chapter against my Synopsis, Author\'s Note, and Lorebook for any continuity errors, character contradictions, or plot holes—be honest and specific!',
+                        fallbackExpression: ShioriExpression.thinking,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
+                      '☕ Take a Break',
+                      () => _talkToShiori(
+                        'I\'m feeling a little tired right now, Shiori.',
+                        fallbackExpression: ShioriExpression.shy,
+                      ),
                     ),
                   ],
                 ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Direct Character Chat Input with Shiori
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _chatCtrl,
+                      textInputAction: TextInputAction.send,
+                      enabled: !_thinking,
+                      onSubmitted: (val) {
+                        final q = val.trim();
+                        if (q.isEmpty) return;
+                        _chatCtrl.clear();
+                        _talkToShiori(q);
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'Talk to Shiori...',
+                        hintStyle: TextStyle(
+                          fontSize: 12.5,
+                          color: cs.onSurface.withOpacity(0.45),
+                        ),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        filled: true,
+                        fillColor:
+                            cs.surfaceContainerHighest.withOpacity(0.32),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: Theme.of(context).dividerColor,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: Theme.of(context).dividerColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.all(12),
+                      minimumSize: const Size(44, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _thinking
+                        ? null
+                        : () {
+                            final q = _chatCtrl.text.trim();
+                            if (q.isEmpty) return;
+                            _chatCtrl.clear();
+                            _talkToShiori(q);
+                          },
+                    child: const Icon(Icons.send_rounded, size: 18),
+                  ),
+                ],
+              ),
+
+              if (!_hasApiKey) ...[
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: () {
@@ -1008,106 +1052,8 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                       node: _activeNode,
                     );
                   },
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                  label: const Text('Open Full Craft AI Studio'),
-                ),
-              ] else ...[
-                // Offline Instant Story Spark Card when no API key is configured
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest.withOpacity(0.28),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Theme.of(context).dividerColor),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.lightbulb_outline_rounded,
-                            size: 16,
-                            color: cs.primary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            "Shiori's Story Spark",
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: cs.primary,
-                            ),
-                          ),
-                          const Spacer(),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              _lastManualInteraction = DateTime.now();
-                              _bounceCtrl.forward(from: 0.0);
-                              setState(() {
-                                _sparkIndex =
-                                    (_sparkIndex + 1) % _ideaSparks.length;
-                                _expression = ShioriExpression.surprised;
-                              });
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.refresh_rounded,
-                                    size: 14,
-                                    color: cs.onSurface.withOpacity(0.6),
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    'Next',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurface.withOpacity(0.65),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        child: Text(
-                          _ideaSparks[_sparkIndex],
-                          key: ValueKey(_sparkIndex),
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.45,
-                            color: cs.onSurface.withOpacity(0.84),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    CraftAiSheet.show(
-                      context,
-                      appState: widget.appState,
-                      novel: widget.appState.activeNovel,
-                      node: _activeNode,
-                    );
-                  },
-                  icon: const Icon(Icons.key_rounded, size: 17),
-                  label: const Text('Connect Free AI Key to Unlock AI Shiori'),
+                  icon: const Icon(Icons.key_rounded, size: 16),
+                  label: const Text('Add API Key for Shiori\'s Full Memory'),
                 ),
               ],
             ],
@@ -1117,7 +1063,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     );
   }
 
-  Widget _aiPowerChip(ColorScheme cs, String label, VoidCallback onTap) {
+  Widget _promptChip(ColorScheme cs, String label, VoidCallback onTap) {
     return ActionChip(
       label: Text(
         label,
@@ -1131,13 +1077,13 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       side: BorderSide(color: cs.primary.withOpacity(0.24)),
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
       visualDensity: VisualDensity.compact,
-      onPressed: _aiLoading ? null : onTap,
+      onPressed: _thinking ? null : onTap,
     );
   }
 }
 
 /// First-Launch Full App Walkthrough — automatically shown ONLY the very first
-/// time a user opens Writer's Craft, starring Shiori across all 6 features.
+/// time a user opens Writer's Craft, starring Shiori in her sunlit study.
 class AppWalkthroughSheet extends StatefulWidget {
   final AppState appState;
 
@@ -1160,20 +1106,19 @@ class AppWalkthroughSheet extends StatefulWidget {
 }
 
 class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   final PageController _pageCtrl = PageController();
   int _step = 0;
   bool _precached = false;
 
-  late final AnimationController _idleCtrl;
-  late final AnimationController _bounceCtrl;
+  late final AnimationController _breathCtrl;
 
   static const List<_WalkthroughStep> _steps = [
     _WalkthroughStep(
       icon: Icons.auto_stories_rounded,
       title: '1. Welcome to Your Works Studio',
       shioriLine:
-          'Hi! I\'m Shiori (栞)—your writing companion! Let me give you a quick tour of everything in Writer\'s Craft.',
+          'Hi! I\'m Shiori (栞)—your writing companion! Let me show you around your new studio.',
       expression: ShioriExpression.happy,
       bullets: [
         'Create Novels, Poems, Stories, Scripts, or Journals with "+ New Work" and pin favorites to the top.',
@@ -1183,7 +1128,7 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
     ),
     _WalkthroughStep(
       icon: Icons.account_tree_rounded,
-      title: '2. Infinite Hierarchy & Notion Sub-Pages',
+      title: '2. Infinite Hierarchy & Sub-Pages',
       shioriLine:
           'Organize sweeping epics or short chapters cleanly—from Arcs down to individual Scenes!',
       expression: ShioriExpression.reading,
@@ -1217,12 +1162,12 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
     ),
     _WalkthroughStep(
       icon: Icons.auto_awesome_rounded,
-      title: '5. Craft AI & Live AI Shiori',
+      title: '5. Talk with Shiori & Worldbuilding',
       shioriLine:
-          'Add your own free Gemini, OpenAI, or Claude API key—and I\'ll help you brainstorm twists, continue scenes, and check pacing!',
+          'Add your own free API key anytime—and I\'ll remember your chapters, brainstorm twists, and talk through scenes with you!',
       expression: ShioriExpression.surprised,
       bullets: [
-        '100% private on your phone: chat with Shiori directly, insert AI ideas into chapters, or run AI Beta Reader.',
+        '100% private on your phone: chat with Shiori directly, insert story ideas into chapters, or run Beta Reader checks.',
         'Explore the Storyboard Timeline, Cosmic Constellation, Lore Bible, World Map, and Draft Snapshots.',
       ],
     ),
@@ -1242,14 +1187,10 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
   @override
   void initState() {
     super.initState();
-    _idleCtrl = AnimationController(
+    _breathCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3800),
+      duration: const Duration(milliseconds: 4750),
     )..repeat();
-    _bounceCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    );
   }
 
   @override
@@ -1257,6 +1198,7 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
     super.didChangeDependencies();
     if (!_precached) {
       _precached = true;
+      precacheImage(const AssetImage(AnimeAssistantSheet.studioBgAsset), context);
       for (final e in ShioriExpression.values) {
         precacheImage(AssetImage(e.assetPath), context);
       }
@@ -1265,8 +1207,7 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
 
   @override
   void dispose() {
-    _idleCtrl.dispose();
-    _bounceCtrl.dispose();
+    _breathCtrl.dispose();
     _pageCtrl.dispose();
     super.dispose();
   }
@@ -1298,17 +1239,11 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
           children: [
             _ShioriCharacterStage(
               expression: current.expression,
-              idleAnim: _idleCtrl,
-              bounceAnim: _bounceCtrl,
-              height: 204.0,
+              breathAnim: _breathCtrl,
+              height: 214.0,
               moodBadge: 'Studio Tour ${_step + 1}/${_steps.length}',
-              hintText: 'First-Time Walkthrough',
-              showExpressionPills: false,
               closeLabel: 'Skip',
-              onTapCharacter: () {
-                HapticFeedback.lightImpact();
-                _bounceCtrl.forward(from: 0.0);
-              },
+              onTapCharacter: () {},
               onClose: _finish,
             ),
             const SizedBox(height: 12),
@@ -1319,7 +1254,6 @@ class _AppWalkthroughSheetState extends State<AppWalkthroughSheet>
                 itemCount: _steps.length,
                 onPageChanged: (i) {
                   HapticFeedback.selectionClick();
-                  _bounceCtrl.forward(from: 0.0);
                   setState(() => _step = i);
                 },
                 itemBuilder: (_, i) {

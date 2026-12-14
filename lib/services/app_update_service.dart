@@ -21,8 +21,8 @@ class AppUpdateInfo {
 
 /// Zero-dependency GitHub Releases In-App Update Checker & First-Launch "What's New" sheet.
 class AppUpdateService {
-  static const String currentVersion = '4.8.0';
-  static const int currentBuildNumber = 68;
+  static const String currentVersion = '1.1.0';
+  static const int currentBuildNumber = 72;
   static const String githubOwner = 'Kung-Fu-Panda-Kanha';
   static const String githubRepo = 'WritersCraft';
 
@@ -30,24 +30,24 @@ class AppUpdateService {
 
   static const List<(String, String)> whatsNewHighlights = [
     (
-      'Expressive AI Shiori (栞) with 6 Poses',
-      'Shiori now shifts expressions automatically across 6 poses (Calm, Cheer, Read, Think, Aha!, Cozy) and unlocks live story chat, plot twists, scene continuations, and 1-tap chapter insert when your Craft AI API key is connected.',
+      'Quick Capture Scratchpad (1-Tap Append)',
+      'Jot sudden dialogue, metaphors, or plot sparks in an auto-saving scratchpad inside Studio Settings and append them straight into any work.',
     ),
     (
-      'Cooler & Smoother Performance',
-      'Throttled live wallpapers to 20fps (~83% less GPU load), cached Book Reader pagination, and isolated RepaintBoundaries to stop lag and phone heating.',
+      'Shareable HD Quote Cards',
+      'Turn your favorite novel lines or poem stanzas into styled 3x-HD PNG cards (Obsidian Gold, Warm Parchment, Midnight Velvet, Sakura Study) stamped with your title and pen name.',
     ),
     (
-      '8 Literary Fonts & Adaptive Ink Colors',
-      'Classic Book, Editorial Serif, Display Sans, Poetic Script, plus distinct H1 · H2 · H3 headings, 7 ink colors, and 5 soft highlights.',
+      '12-Week Writing Activity Heatmap',
+      'Track your daily writing consistency, active days, and best single-day word count in a clean GitHub-style intensity grid inside Studio Settings.',
     ),
     (
-      'True Book-Like Reader & Smart Back',
-      'Tap edges to turn pages, center tap to immerse, Drop Caps, paragraph indent, page scrubber, and hierarchy-aware Back navigation.',
+      'Shiori Continuity & Plot-Hole Checker',
+      'Tap "Plot Holes" in Shiori\'s chat to cross-check your current chapter against your Lorebook, Synopsis, and Author\'s Note for contradictions.',
     ),
     (
-      'Built-In GitHub Update Alerts',
-      'Automatically notifies you when a new Writer\'s Craft release is ready—no Play Store needed.',
+      'Portable Offline Backups + v1.1.00 Polish',
+      'Export and restore full .json snapshots of your works & profile offline right from Studio Settings, alongside the flush Craft AI composer and clean 3-icon upper dock.',
     ),
   ];
 
@@ -64,6 +64,10 @@ class AppUpdateService {
 
     final r = parse(remote);
     final l = parse(local);
+    // Treat legacy pre-release 4.x tags as older than Final Release 1.x–3.x builds.
+    if (r.isNotEmpty && l.isNotEmpty && r[0] == 4 && l[0] >= 1 && l[0] < 4) {
+      return false;
+    }
     final maxLen = r.length > l.length ? r.length : l.length;
     for (int i = 0; i < maxLen; i++) {
       final rv = i < r.length ? r[i] : 0;

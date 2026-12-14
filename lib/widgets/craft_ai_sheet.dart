@@ -566,7 +566,7 @@ class _CraftAiStudioViewState extends State<CraftAiStudioView> {
         Expanded(
           child: _showSetup
               ? ListView(
-                  padding: EdgeInsets.fromLTRB(20, 14, 20, widget.isModal ? 24 : 96),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                   children: [
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -1037,23 +1037,38 @@ class _CraftAiStudioViewState extends State<CraftAiStudioView> {
                         ),
                       ),
 
-                    // Input Bar (leaves room above bottom dock when embedded on Homepage)
-                    Padding(
+                    // Input Bar — flush above the bottom dock and smoothly keyboard-aware
+                    Container(
                       padding: EdgeInsets.fromLTRB(
-                          16, 6, 16, widget.isModal ? 16 : 80),
+                          14, 8, 14, widget.isModal ? 14 : 8),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(
+                            color: cs.outlineVariant.withOpacity(0.2),
+                          ),
+                        ),
+                      ),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Expanded(
                             child: TextField(
                               controller: _promptCtrl,
+                              minLines: 1,
+                              maxLines: 4,
+                              textInputAction: TextInputAction.send,
                               decoration: InputDecoration(
                                 hintText: 'Ask Craft AI anything...',
                                 isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
                                 filled: true,
                                 fillColor: cs.surfaceContainerHighest
-                                    .withOpacity(0.28),
+                                    .withOpacity(0.32),
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(16),
                                 ),
                               ),
                               onSubmitted: (v) {

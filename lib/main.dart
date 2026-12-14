@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'services/app_icon_service.dart';
 import 'screens/library_screen.dart';
@@ -10,7 +11,24 @@ import 'widgets/wallpaper_backdrop.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Tune image cache for lean phone memory on Android vs spacious desktop cache on Windows/Linux.
+  PaintingBinding.instance.imageCache.maximumSizeBytes =
+      Platform.isAndroid ? (80 << 20) : (160 << 20);
   runApp(const NovelCraftApp());
+}
+
+/// Enables smooth mouse, trackpad, stylus & touch scrolling across Windows, Linux, and Android.
+class _StudioScrollBehavior extends MaterialScrollBehavior {
+  const _StudioScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.unknown,
+      };
 }
 
 class NovelCraftApp extends StatefulWidget {
@@ -68,6 +86,7 @@ class _NovelCraftAppState extends State<NovelCraftApp>
         return MaterialApp(
           title: "Writer's Craft",
           debugShowCheckedModeBanner: false,
+          scrollBehavior: const _StudioScrollBehavior(),
           theme: AppTheme.buildTheme(_appState.prefs),
           themeAnimationDuration: const Duration(milliseconds: 260),
           themeAnimationCurve: Curves.easeOutCubic,

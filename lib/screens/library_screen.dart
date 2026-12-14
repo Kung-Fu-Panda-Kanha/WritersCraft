@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../models/novel_models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
-import '../widgets/customize_studio_sheet.dart';
-import '../widgets/cloud_account_sheet.dart';
 import '../widgets/about_creator_sheet.dart';
 import '../widgets/book_publish_sheet.dart';
 import '../widgets/music_library_page.dart';
@@ -17,6 +15,7 @@ import '../widgets/global_search_sheet.dart';
 import '../widgets/anime_assistant_sheet.dart';
 import '../widgets/craft_ai_sheet.dart';
 import '../widgets/trash_sheet.dart';
+import '../widgets/studio_settings_sheet.dart';
 
 class LibraryScreen extends StatefulWidget {
   final AppState appState;
@@ -94,14 +93,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
     0xFF047857, // Emerald
     0xFFBE123C, // Crimson
   ];
-
-  void _toggleDarkMode() {
-    if (appState.themePreset.isDark) {
-      appState.setThemePreset(AppThemePreset.paper);
-    } else {
-      appState.setThemePreset(AppThemePreset.obsidian);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -250,43 +241,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
             icon: const Icon(Icons.search_rounded, size: 20),
             onPressed: () => GlobalSearchSheet.show(context, appState),
           ),
-          // One-Tap Dark Mode Toggle
-          IconButton(
-            tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-            icon: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (child, anim) =>
-                  RotationTransition(turns: anim, child: child),
-              child: Icon(
-                isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                key: ValueKey(isDark),
-              ),
-            ),
-            onPressed: _toggleDarkMode,
-          ),
-          // Theme Selector
-          IconButton(
-            tooltip: 'Customize Studio (Themes & Wallpapers)',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.palette_outlined, size: 20),
-            onPressed: () => CustomizeStudioSheet.show(context, appState),
-          ),
+          // Unified Studio Settings (Appearance, Cloud Backup, Security, Updates)
           IconButton(
             tooltip: appState.hasUnsyncedChanges
-                ? 'Google Drive Backup (Unsynced changes)'
-                : 'Google Drive Backup',
+                ? 'Studio Settings (Unsynced Drive changes)'
+                : 'Studio Settings',
+            visualDensity: VisualDensity.compact,
             icon: Stack(
               clipBehavior: Clip.none,
               children: [
-                Icon(
-                  appState.googleAccount != null
-                      ? Icons.cloud_done_rounded
-                      : Icons.cloud_outlined,
-                ),
+                const Icon(Icons.settings_outlined, size: 21),
                 if (appState.hasUnsyncedChanges)
                   Positioned(
-                    right: -2,
-                    top: -2,
+                    right: -1,
+                    top: -1,
                     child: Container(
                       width: 8,
                       height: 8,
@@ -295,7 +263,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           DriveSyncStatus.error => const Color(0xFFEF4444),
                           DriveSyncStatus.pending => const Color(0xFFF59E0B),
                           DriveSyncStatus.syncing => const Color(0xFF38BDF8),
-                          DriveSyncStatus.synced || DriveSyncStatus.idle => const Color(0xFF10B981),
+                          DriveSyncStatus.synced ||
+                          DriveSyncStatus.idle =>
+                            const Color(0xFF10B981),
                         },
                         shape: BoxShape.circle,
                         border: Border.all(
@@ -307,9 +277,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
               ],
             ),
-            onPressed: () => CloudAccountSheet.show(context, appState),
+            onPressed: () => StudioSettingsSheet.show(context, appState),
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 4),
         ],
       ),
       floatingActionButton: _homeTab == 0

@@ -104,7 +104,7 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
 
     if (path == null || path.isEmpty || !File(path).existsSync()) return;
 
-    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
+    if (Platform.isAndroid) {
       try {
         final ctrl = VideoPlayerController.file(
           File(path),

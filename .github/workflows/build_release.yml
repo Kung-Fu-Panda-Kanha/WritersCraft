@@ -1,4 +1,4 @@
-name: Build Writers Craft (Android Fast + Multi-Platform)
+name: Build Writers Craft (Android APK + AAB, Windows & Linux)
 
 on:
   push:
@@ -9,16 +9,16 @@ on:
         description: 'Unique reverse-domain App ID (default keeps existing install)'
         required: false
         default: 'com.novelcraft.app'
-      build_aab:
-        description: 'Also build Play Store AAB bundle (off by default for faster APK builds)'
+      build_windows:
+        description: 'Build Windows Desktop release'
         type: boolean
         required: false
-        default: false
-      build_all_platforms:
-        description: 'Also build iOS, Windows, macOS, and Linux (uses extra Actions minutes)'
+        default: true
+      build_linux:
+        description: 'Build Linux Desktop release'
         type: boolean
         required: false
-        default: false
+        default: true
 
 jobs:
   build_android:
@@ -36,7 +36,7 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - name: Generate Android runner, sign & build APK
+      - name: Generate Android runner, sign & build APK + AAB
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -45,7 +45,7 @@ jobs:
           GRADLE_OPTS: "-Xmx3g -Dorg.gradle.daemon=false"
         run: |
           ORG="${{ github.event.inputs.org_id || 'com.novelcraft.app' }}"
-          flutter create . --platforms=android,ios --org "$ORG"
+          flutter create . --platforms=android --org "$ORG"
           rm -f test/widget_test.dart
           python3 .github/scripts/setup_android_icon_aliases.py
 
@@ -63,62 +63,34 @@ jobs:
           dart run flutter_launcher_icons
           flutter test
           flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/symbols
+          flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
       - uses: actions/upload-artifact@v4
         with:
           name: WritersCraft-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
-      - name: Publish GitHub Release (for In-App Update Alerts)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WritersCraft-PlayStore-AAB
+          path: build/app/outputs/bundle/release/app-release.aab
+      - name: Publish GitHub Release (APK + AAB for In-App Updates)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           TAG="v${VER}"
           cp build/app/outputs/flutter-apk/app-release.apk "WritersCraft-${TAG}.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "WritersCraft-${TAG}.aab"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "WritersCraft-${TAG}.apk" --clobber
+            gh release upload "$TAG" "WritersCraft-${TAG}.apk" "WritersCraft-${TAG}.aab" --clobber
           else
-            gh release create "$TAG" "WritersCraft-${TAG}.apk" \
+            gh release create "$TAG" "WritersCraft-${TAG}.apk" "WritersCraft-${TAG}.aab" \
               --title "Writer's Craft ${TAG}" \
-              --notes "Latest release of Writer's Craft (${TAG}). Installs cleanly over your existing app while keeping all novels and settings safe."
+              --notes "Latest release of Writer's Craft (${TAG}) for Android (APK & AAB), Windows, and Linux. Installs cleanly over your existing app while keeping all novels and settings safe."
           fi
-      - name: Build Play Store AAB (optional)
-        if: github.event_name == 'workflow_dispatch' && inputs.build_aab == true
-        env:
-          GRADLE_OPTS: "-Xmx3g -Dorg.gradle.daemon=false"
-        run: flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.build_aab == true
-        with:
-          name: WritersCraft-PlayStore-AAB
-          path: build/app/outputs/bundle/release/app-release.aab
-
-  build_ios:
-    name: iOS App (iPhone & iPad)
-    if: github.event_name == 'workflow_dispatch' && inputs.build_all_platforms == true
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          cache: true
-      - name: Generate iOS runner & build unsigned Runner.app
-        run: |
-          ORG="${{ github.event.inputs.org_id || 'com.novelcraft.app' }}"
-          flutter create . --platforms=android,ios --org "$ORG"
-          rm -f test/widget_test.dart
-          python3 -c "from pathlib import Path; p=Path('ios/Runner/Info.plist'); p.write_text(p.read_text().replace('<string>novelcraft</string>', '<string>Writer\'s Craft</string>').replace('<string>Novelcraft</string>', '<string>Writer\'s Craft</string>'))"
-          flutter pub get
-          dart run flutter_launcher_icons
-          flutter build ios --release --no-codesign
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WritersCraft-iOS-App
-          path: build/ios/iphoneos/Runner.app
 
   build_windows:
     name: Windows Desktop App
-    if: github.event_name == 'workflow_dispatch' && inputs.build_all_platforms == true
+    if: github.event_name == 'push' || inputs.build_windows == true
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,9 +98,9 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - name: Generate Windows runner & build
+      - name: Generate Windows runner & build release
         run: |
-          flutter create . --platforms=android,ios,windows --org com.novelcraft.app
+          flutter create . --platforms=windows --org com.novelcraft.app
           (Get-Content windows/runner/main.cpp) -replace '"novelcraft"', '"Writers Craft"' | Set-Content windows/runner/main.cpp
           flutter pub get
           dart run flutter_launcher_icons
@@ -138,31 +110,9 @@ jobs:
           name: WritersCraft-Windows-App
           path: build/windows/x64/runner/Release/
 
-  build_macos:
-    name: macOS Desktop App
-    if: github.event_name == 'workflow_dispatch' && inputs.build_all_platforms == true
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          cache: true
-      - name: Generate macOS runner & build
-        run: |
-          flutter create . --platforms=android,ios,macos --org com.novelcraft.app
-          sed -i '' 's/PRODUCT_NAME = novelcraft/PRODUCT_NAME = WritersCraft/g' macos/Runner/Configs/AppInfo.xcconfig
-          flutter pub get
-          dart run flutter_launcher_icons
-          flutter build macos --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WritersCraft-macOS-App
-          path: build/macos/Build/Products/Release/WritersCraft.app
-
   build_linux:
     name: Linux Desktop App
-    if: github.event_name == 'workflow_dispatch' && inputs.build_all_platforms == true
+    if: github.event_name == 'push' || inputs.build_linux == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -174,7 +124,7 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - name: Generate Linux runner & build
+      - name: Generate Linux runner & build release
         run: |
           flutter create . --platforms=linux --org com.novelcraft.app
           flutter pub get

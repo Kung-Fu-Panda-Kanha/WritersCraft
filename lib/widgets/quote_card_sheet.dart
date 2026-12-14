@@ -3,25 +3,32 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
+import '../models/novel_models.dart';
 import '../state/app_state.dart';
 
 /// Editorial Quote Card Studio — turn favorite novel lines or poem stanzas
 /// into high-resolution PNG cards styled with your work title & pen name.
 class QuoteCardSheet extends StatefulWidget {
   final AppState appState;
+  final NovelProject? novel;
+  final StoryNode? node;
   final String? initialQuote;
   final String? initialWorkTitle;
 
   const QuoteCardSheet({
     super.key,
     required this.appState,
+    this.novel,
+    this.node,
     this.initialQuote,
     this.initialWorkTitle,
   });
 
   static Future<void> show(
-    BuildContext context,
-    AppState appState, {
+    BuildContext context, {
+    required AppState appState,
+    NovelProject? novel,
+    StoryNode? node,
     String? initialQuote,
     String? initialWorkTitle,
   }) {
@@ -32,6 +39,8 @@ class QuoteCardSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => QuoteCardSheet(
         appState: appState,
+        novel: novel,
+        node: node,
         initialQuote: initialQuote,
         initialWorkTitle: initialWorkTitle,
       ),
@@ -95,12 +104,22 @@ class _QuoteCardSheetState extends State<QuoteCardSheet> {
   void initState() {
     super.initState();
     final defaultWork = widget.initialWorkTitle ??
+        widget.novel?.title ??
         widget.appState.activeNovel?.title ??
         (widget.appState.novels.isNotEmpty
             ? widget.appState.novels.first.title
             : "Writer's Craft");
+    String? nodeSnippet;
+    final rawNode = widget.node?.plainText.trim() ?? '';
+    if (rawNode.isNotEmpty) {
+      final firstPara = rawNode.split(RegExp(r'\n\s*\n')).first.trim();
+      nodeSnippet = firstPara.length > 260
+          ? '${firstPara.substring(0, 257).trimRight()}…'
+          : firstPara;
+    }
     _quoteCtrl = TextEditingController(
       text: widget.initialQuote ??
+          nodeSnippet ??
           'Some stories wait quietly in the dark until someone is brave enough to turn the lamp on.',
     );
     _workCtrl = TextEditingController(text: defaultWork);

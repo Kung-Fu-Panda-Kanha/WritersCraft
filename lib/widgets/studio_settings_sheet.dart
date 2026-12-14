@@ -357,7 +357,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               trailingBadgeColor: const Color(0xFF10B981),
                               onTap: () {
                                 Navigator.pop(context);
-                                QuoteCardSheet.show(context, appState);
+                                QuoteCardSheet.show(context, appState: appState);
                               },
                             ),
                           ],

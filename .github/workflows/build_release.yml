@@ -100,7 +100,7 @@ jobs:
           cache: true
       - name: Generate Windows runner & build release
         run: |
-          flutter create . --platforms=windows --org com.novelcraft.app
+          flutter create . --platforms=android,windows --org com.novelcraft.app
           (Get-Content windows/runner/main.cpp) -replace '"novelcraft"', '"Writers Craft"' | Set-Content windows/runner/main.cpp
           flutter pub get
           dart run flutter_launcher_icons

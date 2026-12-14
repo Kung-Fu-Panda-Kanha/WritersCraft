@@ -71,7 +71,8 @@ class _ScratchpadSheetState extends State<ScratchpadSheet> {
       orElse: () => appState.novels.first,
     );
     appState.openNovel(novel.id);
-    StoryNode? targetNode = appState.activeNode;
+    final activeTrail = appState.activeNodePath?.trail;
+    StoryNode? targetNode = (activeTrail != null && activeTrail.isNotEmpty) ? activeTrail.last : null;
     if (targetNode == null && novel.nodes.isNotEmpty) {
       targetNode = novel.nodes.last;
     }

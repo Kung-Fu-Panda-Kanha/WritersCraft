@@ -11,9 +11,10 @@ import 'customize_studio_sheet.dart';
 import 'pin_lock_overlay.dart';
 import 'quote_card_sheet.dart';
 import 'scratchpad_sheet.dart';
+import 'shiori_memory_sheet.dart';
 import 'trash_sheet.dart';
 
-/// Unified Studio Settings & Creative Tools hub for Writer's Craft v1.1.00.
+/// Unified Studio Settings & Creative Tools hub for Writer's Craft v${AppUpdateService.currentVersion}.
 /// Holds Writing Heatmap, Quick Capture Scratchpad, Shareable Quote Cards,
 /// Customization, Cloud & Portable Backups, Security, Shiori Tour, and Updates.
 class StudioSettingsSheet extends StatefulWidget {
@@ -55,18 +56,21 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
 
   Future<void> _handleCheckForUpdates() async {
     if (_checkingUpdate) return;
+    final rootCtx = Navigator.of(context, rootNavigator: true).context;
     setState(() => _checkingUpdate = true);
     final update = await AppUpdateService.checkForUpdate(force: true);
     if (!mounted) return;
     setState(() => _checkingUpdate = false);
     if (update != null) {
       Navigator.pop(context);
-      await AppUpdateService.showUpdateDialog(context, update);
+      if (rootCtx.mounted) {
+        await AppUpdateService.showUpdateDialog(rootCtx, update);
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            "Writer's Craft v1.1.00 is up to date.",
+            "Writer's Craft v${AppUpdateService.currentVersion} is up to date.",
           ),
         ),
       );
@@ -227,7 +231,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                 ),
                               ),
                               Text(
-                                "Writer's Craft v1.1.00 · Studio Edition",
+                                "Writer's Craft v${AppUpdateService.currentVersion} · Studio Edition",
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: cs.onSurface.withOpacity(0.58),
@@ -330,7 +334,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                         ),
                         const SizedBox(height: 18),
 
-                        // Section 0: Creative Tools (v1.1.00)
+                        // Section 0: Creative Tools (v${AppUpdateService.currentVersion})
                         const _SectionHeader(title: 'CREATIVE TOOLS'),
                         _SettingsCard(
                           children: [
@@ -511,6 +515,21 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             ),
                             const Divider(height: 1, indent: 52),
                             _SettingsNavRow(
+                              icon: Icons.bookmark_added_outlined,
+                              title: "Shiori's Adaptive Memory",
+                              subtitle:
+                                  '${appState.shioriBondLabel} · ${prefs.shioriMemories.length} learned ${prefs.shioriMemories.length == 1 ? 'note' : 'notes'}',
+                              trailingBadge: prefs.shioriMemories.isNotEmpty
+                                  ? '${prefs.shioriMemories.length}'
+                                  : 'NEW',
+                              trailingBadgeColor: cs.primary,
+                              onTap: () {
+                                Navigator.pop(context);
+                                ShioriMemorySheet.show(context, appState);
+                              },
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            _SettingsNavRow(
                               icon: Icons.auto_stories_outlined,
                               title: 'Replay Shiori Studio Tour',
                               subtitle:
@@ -553,7 +572,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               icon: Icons.system_update_rounded,
                               title: 'Check for Updates',
                               subtitle:
-                                  'Installed: v1.1.00 (Build ${AppUpdateService.currentBuildNumber})',
+                                  'Installed: v${AppUpdateService.currentVersion} (Build ${AppUpdateService.currentBuildNumber})',
                               trailingWidget: _checkingUpdate
                                   ? const SizedBox(
                                       width: 18,
@@ -568,7 +587,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             const Divider(height: 1, indent: 52),
                             _SettingsNavRow(
                               icon: Icons.new_releases_outlined,
-                              title: "What's New in v1.1.00",
+                              title: "What's New in v${AppUpdateService.currentVersion}",
                               subtitle: 'Studio Edition highlights & new tools',
                               onTap: () {
                                 Navigator.pop(context);

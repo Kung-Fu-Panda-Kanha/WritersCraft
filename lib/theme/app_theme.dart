@@ -107,6 +107,8 @@ class StudioPreferences {
   bool quietEditorialMode;
   String lastSeenAppVersion;
   bool hasCompletedWalkthrough;
+  List<String> shioriMemories;
+  int shioriChatCount;
 
   StudioPreferences({
     this.themePreset = AppThemePreset.obsidian,
@@ -157,10 +159,13 @@ class StudioPreferences {
     this.quietEditorialMode = false,
     this.lastSeenAppVersion = '',
     this.hasCompletedWalkthrough = false,
+    List<String>? shioriMemories,
+    this.shioriChatCount = 0,
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
         customSlashCommands = customSlashCommands ?? [],
         soundtracks = soundtracks ?? <SoundtrackItem>[],
-        trashItems = trashItems ?? <TrashItem>[];
+        trashItems = trashItems ?? <TrashItem>[],
+        shioriMemories = shioriMemories ?? <String>[];
 
   Map<String, dynamic> toJson() => {
         'themePreset': themePreset.name,
@@ -211,6 +216,8 @@ class StudioPreferences {
         'quietEditorialMode': quietEditorialMode,
         'lastSeenAppVersion': lastSeenAppVersion,
         'hasCompletedWalkthrough': hasCompletedWalkthrough,
+        'shioriMemories': shioriMemories,
+        'shioriChatCount': shioriChatCount,
       };
 
   factory StudioPreferences.fromJson(Map<String, dynamic> json) {
@@ -280,6 +287,12 @@ class StudioPreferences {
       quietEditorialMode: json['quietEditorialMode'] == true,
       lastSeenAppVersion: json['lastSeenAppVersion'] as String? ?? '',
       hasCompletedWalkthrough: json['hasCompletedWalkthrough'] == true,
+      shioriMemories: (json['shioriMemories'] as List<dynamic>? ?? [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .take(24)
+          .toList(),
+      shioriChatCount: ((json['shioriChatCount'] as num?)?.toInt() ?? 0).clamp(0, 1000000),
     );
   }
 }

@@ -21,8 +21,8 @@ class AppUpdateInfo {
 
 /// Zero-dependency GitHub Releases In-App Update Checker & First-Launch "What's New" sheet.
 class AppUpdateService {
-  static const String currentVersion = '1.1.0';
-  static const int currentBuildNumber = 72;
+  static const String currentVersion = '1.1.1';
+  static const int currentBuildNumber = 73;
   static const String githubOwner = 'Kung-Fu-Panda-Kanha';
   static const String githubRepo = 'WritersCraft';
 
@@ -42,8 +42,8 @@ class AppUpdateService {
       'Track your daily writing consistency, active days, and best single-day word count in a clean GitHub-style intensity grid inside Studio Settings.',
     ),
     (
-      'Shiori Continuity & Plot-Hole Checker',
-      'Tap "Plot Holes" in Shiori\'s chat to cross-check your current chapter against your Lorebook, Synopsis, and Author\'s Note for contradictions.',
+      'Shiori Adaptive Memory & Plot-Hole Checker',
+      'Shiori now studies your tastes, humor, and writing habits as you chat—adapting to you over time with a transparent Memory Notebook (backed up with your profile) plus 1-tap Plot-Hole checks.',
     ),
     (
       'Portable Offline Backups + v1.1.00 Polish',

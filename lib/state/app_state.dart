@@ -366,6 +366,48 @@ class AppState extends ChangeNotifier {
     _storage.savePreferences(_prefs);
   }
 
+  /// Shiori's familiarity stage that deepens naturally as you chat with her.
+  String get shioriBondLabel {
+    final c = _prefs.shioriChatCount;
+    if (c >= 50) return 'Close Confidante';
+    if (c >= 20) return 'Trusted Muse';
+    if (c >= 5) return 'Creative Companion';
+    return 'New Study Partner';
+  }
+
+  void incrementShioriChatCount() {
+    _prefs.shioriChatCount = (_prefs.shioriChatCount + 1).clamp(0, 1000000);
+    _storage.savePreferences(_prefs);
+  }
+
+  void addShioriMemory(String rawNote) {
+    final clean = rawNote.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.isEmpty) return;
+    final note = clean.length > 160 ? '${clean.substring(0, 157).trimRight()}…' : clean;
+    final lower = note.toLowerCase();
+    final exists = _prefs.shioriMemories.any((m) => m.toLowerCase() == lower);
+    if (exists) return;
+    _prefs.shioriMemories.insert(0, note);
+    if (_prefs.shioriMemories.length > 24) {
+      _prefs.shioriMemories = _prefs.shioriMemories.sublist(0, 24);
+    }
+    _storage.savePreferences(_prefs);
+    notifyListeners();
+  }
+
+  void removeShioriMemoryAt(int index) {
+    if (index < 0 || index >= _prefs.shioriMemories.length) return;
+    _prefs.shioriMemories.removeAt(index);
+    _storage.savePreferences(_prefs);
+    notifyListeners();
+  }
+
+  void clearShioriMemories() {
+    _prefs.shioriMemories.clear();
+    _storage.savePreferences(_prefs);
+    notifyListeners();
+  }
+
   void setThemePreset(AppThemePreset preset) {
     _prefs.themePreset = preset;
     _prefs.accentColorValue = preset.defaultAccentHex;
@@ -1332,6 +1374,8 @@ class AppState extends ChangeNotifier {
       'dailyWordGoal': _prefs.dailyWordGoal,
       'authorSignature': _prefs.authorSignature,
       'authorStatus': _prefs.authorStatus,
+      'shioriMemories': _prefs.shioriMemories,
+      'shioriChatCount': _prefs.shioriChatCount,
       if (avatarB64 != null) 'avatarBase64': avatarB64,
       if (avatarExt != null) 'avatarExt': avatarExt,
     };
@@ -1411,6 +1455,16 @@ class AppState extends ChangeNotifier {
       }
       if (prof['authorStatus'] is String) {
         _prefs.authorStatus = prof['authorStatus'] as String;
+      }
+      if (prof['shioriMemories'] is List) {
+        _prefs.shioriMemories = (prof['shioriMemories'] as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .take(24)
+            .toList();
+      }
+      if (prof['shioriChatCount'] is num) {
+        _prefs.shioriChatCount = (prof['shioriChatCount'] as num).toInt().clamp(0, 1000000);
       }
       final b64 = prof['avatarBase64'] as String?;
       if (b64 != null && b64.isNotEmpty) {

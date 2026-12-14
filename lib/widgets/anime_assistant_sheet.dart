@@ -6,6 +6,7 @@ import '../models/novel_models.dart';
 import '../services/craft_ai_service.dart';
 import '../state/app_state.dart';
 import 'craft_ai_sheet.dart';
+import 'shiori_memory_sheet.dart';
 
 enum ShioriExpression { idle, happy, reading, thinking, surprised, shy }
 
@@ -451,6 +452,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
   bool _thinking = false;
   String? _shioriReply;
   bool _canInsertReply = false;
+  String? _lastLearnedNote;
 
   late final AnimationController _breathCtrl;
   Timer? _autoMoodTimer;
@@ -552,19 +554,27 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     });
   }
 
-  /// Parses hidden `[MOOD:...]` emotion tag returned by Shiori's character prompt.
-  (ShioriExpression, String) _parseShioriResponse(
+  /// Parses hidden `[MOOD:...]` and optional `[LEARN:...]` adaptive memory tags.
+  (ShioriExpression, String, String?) _parseShioriResponse(
     String raw,
     ShioriExpression fallback,
   ) {
-    final trimmed = raw.trim();
-    final match = RegExp(r'^\[MOOD:([a-zA-Z]+)\]\s*').firstMatch(trimmed);
-    if (match != null) {
-      final exp = ShioriExpressionMeta.fromTag(match.group(1) ?? '');
-      final clean = trimmed.substring(match.end).trim();
-      return (exp, clean.isEmpty ? trimmed : clean);
+    var text = raw.trim();
+    var exp = fallback;
+    final moodMatch = RegExp(r'^\[MOOD:([a-zA-Z]+)\]\s*').firstMatch(text);
+    if (moodMatch != null) {
+      exp = ShioriExpressionMeta.fromTag(moodMatch.group(1) ?? '');
+      text = text.substring(moodMatch.end).trim();
     }
-    return (fallback, trimmed);
+    String? learned;
+    final learnRe = RegExp(r'\[LEARN:\s*([^\]]+)\]', caseSensitive: false);
+    final learnMatch = learnRe.firstMatch(text);
+    if (learnMatch != null) {
+      final note = (learnMatch.group(1) ?? '').trim();
+      if (note.isNotEmpty) learned = note;
+      text = text.replaceAll(learnRe, '').trim();
+    }
+    return (exp, text.isEmpty ? raw.trim() : text, learned);
   }
 
   /// Local in-character personality fallback when no API key is configured yet.
@@ -632,11 +642,13 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     _lastInteract = DateTime.now();
 
     if (!_hasApiKey) {
+      widget.appState.incrementShioriChatCount();
       final (exp, reply) = _localCharacterReply(msg);
       setState(() {
         _expression = exp;
         _shioriReply = reply;
         _canInsertReply = false;
+        _lastLearnedNote = null;
       });
       return;
     }
@@ -679,7 +691,20 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         ..writeln('EMOTION TAG RULE (REQUIRED):')
         ..writeln('- Start EVERY reply with exactly ONE hidden tag as the very first token: [MOOD:idle], [MOOD:happy], [MOOD:reading], [MOOD:thinking], [MOOD:surprised], or [MOOD:shy] matching the genuine emotion of your reply.')
         ..writeln('- Keep casual chat tight and spontaneous (2-5 natural sentences); give deeper or complete output when asked to draft, critique, code, or solve a complex problem.')
+        ..writeln('ADAPTIVE MEMORY & PERSONALIZATION:')
+        ..writeln('- Relationship stage with $authorName: ${widget.appState.shioriBondLabel} (${widget.appState.prefs.shioriChatCount} chats together). Let your warmth, familiarity, and inside rapport grow naturally with this stage.')
+        ..writeln('- Subtly adapt your tone, humor, feedback style, and creative ideas to what you already know about $authorName—never robotically say "according to my memory".')
+        ..writeln('- LEARNING RULE: Whenever $authorName shares a genuinely new enduring preference, writing style, favorite genre/trope, personal habit, or how they like to be talked to, append ONE hidden tag on the final line: [LEARN: short 1-sentence note about $authorName]. Only add [LEARN:...] when something genuinely new and worth remembering is shared—skip it on routine replies.')
         ..writeln();
+
+      final savedMemories = widget.appState.prefs.shioriMemories;
+      if (savedMemories.isNotEmpty) {
+        prompt.writeln('What you already remember about $authorName:');
+        for (final m in savedMemories) {
+          prompt.writeln('- $m');
+        }
+        prompt.writeln();
+      }
 
       if (ctxBlock.isNotEmpty) {
         prompt.writeln('Active Story Context:\n$ctxBlock\n');
@@ -709,7 +734,12 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       );
 
       if (!mounted) return;
-      final (exp, cleanReply) = _parseShioriResponse(raw, fallbackExpression);
+      final (exp, cleanReply, learnedNote) =
+          _parseShioriResponse(raw, fallbackExpression);
+      widget.appState.incrementShioriChatCount();
+      if (learnedNote != null && learnedNote.isNotEmpty) {
+        widget.appState.addShioriMemory(learnedNote);
+      }
       _history.add(_ShioriTurn('user', msg));
       _history.add(_ShioriTurn('shiori', cleanReply));
       _lastInteract = DateTime.now();
@@ -718,6 +748,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         _thinking = false;
         _expression = exp;
         _shioriReply = cleanReply;
+        _lastLearnedNote = learnedNote;
         _canInsertReply = isDraftingAction || _activeNode != null;
       });
     } catch (_) {
@@ -917,6 +948,39 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                 ),
               ),
 
+              if (_lastLearnedNote != null && _lastLearnedNote!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => ShioriMemorySheet.show(context, widget.appState),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: cs.primary.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: cs.primary.withOpacity(0.28)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.bookmark_added_rounded, size: 15, color: cs.primary),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Shiori remembered: $_lastLearnedNote',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurface.withOpacity(0.82),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 11),
 
               // Natural Story Conversation Starters
@@ -968,6 +1032,12 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                         'I\'m feeling a little tired right now, Shiori.',
                         fallbackExpression: ShioriExpression.shy,
                       ),
+                    ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
+                      '🔖 Memory (${widget.appState.prefs.shioriMemories.length})',
+                      () => ShioriMemorySheet.show(context, widget.appState),
                     ),
                   ],
                 ),

@@ -110,8 +110,7 @@ class _BookReaderViewState extends State<BookReaderView> {
         .replaceAll(inlineImageTokenRegex, ' ')
         .trim();
     if (raw.isEmpty) return '';
-    return '${entry.node?.title ?? ''}.
-$raw'.trim();
+    return '${entry.node?.title ?? ''}.\n$raw'.trim();
   }
 
   Future<void> _startLiveReadForPage(

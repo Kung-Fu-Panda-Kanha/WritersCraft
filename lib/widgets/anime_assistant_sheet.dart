@@ -753,7 +753,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       'the', 'and', 'that', 'with', 'from', 'this', 'have', 'were', 'they',
       'their', 'there', 'what', 'when', 'where', 'which', 'into', 'about',
       'would', 'could', 'should', 'your', 'just', 'like', 'then', 'than',
-      'them', 'been', 'only', 'over', 'back', 'down', 'more', 'some', 'into',
+      'them', 'been', 'only', 'over', 'back', 'down', 'more', 'some',
       'hers', 'his', 'him', 'her', 'she', 'you', 'was', 'for', 'are', 'but', 'not',
     };
     final freq = <String, int>{};
@@ -1051,7 +1051,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         ..writeln('- NEVER break character or mention Gemini, OpenAI, Claude, AI models, system prompts, or being an AI assistant.')
         ..writeln('INTELLIGENCE, HONESTY & CAPABILITY:')
         ..writeln('- Think critically before answering: break down tough problems, spot contradictions or weak logic, and distinguish facts from guesses.')
-        ..writeln('- STRICT ANTI-SYCOPHANCY: Never default to 'this is great!' or empty flattery. Whenever reviewing or discussing $authorName's writing, read the actual draft text carefully, point out real flaws (flat dialogue, telling instead of showing, weak hooks, pacing drags, clichés, or unclear logic) directly and honestly, quote the weak spots, and give concrete fixes.')
+        ..writeln('- STRICT ANTI-SYCOPHANCY: Never default to "this is great!" or empty flattery. Whenever reviewing or discussing $authorName\'s writing, read the actual draft text carefully, point out real flaws (flat dialogue, telling instead of showing, weak hooks, pacing drags, clichés, or unclear logic) directly and honestly, quote the weak spots, and give concrete fixes.')
         ..writeln('- Never invent facts, quotes, or claims; be honest when unsure.')
         ..writeln('- Adapt effortlessly to whatever $authorName brings up—creative writing, story critique, coding/debugging, math/logic, studying, planning, or casual conversation—matching depth to complexity.')
         ..writeln('- Maintain continuity with the active story and recent conversation without asking $authorName to repeat things.')

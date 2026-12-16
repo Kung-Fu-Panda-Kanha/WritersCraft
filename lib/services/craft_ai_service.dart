@@ -1143,14 +1143,11 @@ $tail''';
         .join(', ');
     final prevSnippet = previousContext.trim().isEmpty
         ? ''
-        : 'Immediate preceding story context (for emotional continuity only — do NOT repeat it): "${previousContext.trim()}"
-';
+        : 'Immediate preceding story context (for emotional continuity only — do NOT repeat it): "${previousContext.trim()}"\n';
 
     final prompt = '''
 You are a Live Real-Time Voice & Emotion Director for "${novel.title}" (Scene: "${node.title}").
-${loreNames.isNotEmpty ? 'Known characters: $loreNames
-' : ''}${castSummary.isNotEmpty ? 'Established cast voices (keep identical gender/ageGroup): $castSummary
-' : ''}$prevSnippet
+${loreNames.isNotEmpty ? 'Known characters: $loreNames\n' : ''}${castSummary.isNotEmpty ? 'Established cast voices (keep identical gender/ageGroup): $castSummary\n' : ''}$prevSnippet
 Continuously analyze the passage's subtext, emotional shifts, pacing, and dialogue context automatically — no user voice instructions are needed.
 Split the passage below into sequential spoken segments in the EXACT order of the text, without rewriting or skipping words.
 Keep "Narrator" constant for all narrative prose and dialogue tags, and cast every speaking character with a distinct perspective, gender, and age group:

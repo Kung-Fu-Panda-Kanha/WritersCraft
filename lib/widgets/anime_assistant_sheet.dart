@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/novel_models.dart';
+import '../services/app_icon_service.dart';
 import '../services/craft_ai_service.dart';
 import '../state/app_state.dart';
 import 'craft_ai_sheet.dart';
@@ -46,33 +48,49 @@ extension ShioriExpressionMeta on ShioriExpression {
   }
 
   static ShioriExpression fromTag(String raw) {
-    switch (raw.trim().toLowerCase()) {
-      case 'happy':
-      case 'cheer':
-      case 'cheering':
-      case 'excited':
-        return ShioriExpression.happy;
-      case 'reading':
-      case 'read':
-      case 'studying':
-      case 'focused':
-        return ShioriExpression.reading;
-      case 'thinking':
-      case 'think':
-      case 'pondering':
-        return ShioriExpression.thinking;
-      case 'surprised':
-      case 'inspired':
-      case 'aha':
-        return ShioriExpression.surprised;
-      case 'shy':
-      case 'cozy':
-      case 'blushing':
-      case 'caring':
-        return ShioriExpression.shy;
-      default:
-        return ShioriExpression.idle;
+    final t = raw.trim().toLowerCase();
+    if (t.contains('happy') || t.contains('smile') || t.contains('cheer') || t.contains('warm') || t.contains('laugh') || t.contains('playful') || t.contains('amused') || t.contains('teas') || t.contains('proud') || t.contains('joy') || t.contains('hopeful')) {
+      return ShioriExpression.happy;
     }
+    if (t.contains('read') || t.contains('book') || t.contains('study') || t.contains('write') || t.contains('candid') || t.contains('review') || t.contains('focus')) {
+      return ShioriExpression.reading;
+    }
+    if (t.contains('think') || t.contains('curious') || t.contains('ponder') || t.contains('skeptic') || t.contains('analy') || t.contains('determin') || t.contains('fierce') || t.contains('concern') || t.contains('sarcas') || t.contains('confus')) {
+      return ShioriExpression.thinking;
+    }
+    if (t.contains('surpris') || t.contains('shock') || t.contains('wow') || t.contains('excit') || t.contains('awe') || t.contains('inspir') || t.contains('dramatic') || t.contains('aha')) {
+      return ShioriExpression.surprised;
+    }
+    if (t.contains('shy') || t.contains('blush') || t.contains('fluster') || t.contains('bashful') || t.contains('cozy') || t.contains('soft') || t.contains('caring') || t.contains('empath') || t.contains('comfort') || t.contains('tender') || t.contains('melanchol') || t.contains('sad') || t.contains('nostalg') || t.contains('vulnerab')) {
+      return ShioriExpression.shy;
+    }
+    return ShioriExpression.idle;
+  }
+
+  static String humanMoodBadge(String rawTag, ShioriExpression fallback) {
+    final t = rawTag.trim().toLowerCase();
+    if (t.isEmpty) return fallback.moodLabel;
+    if (t.contains('teas') || t.contains('smug')) return '😏 Teasing';
+    if (t.contains('playful') || t.contains('amused')) return '😄 Playful';
+    if (t.contains('proud')) return '🥹 Proud';
+    if (t.contains('empath') || t.contains('comfort')) return '🥺 Empathetic';
+    if (t.contains('tender') || t.contains('affect')) return '💗 Tender';
+    if (t.contains('nostalg') || t.contains('wistful')) return '💭 Nostalgic';
+    if (t.contains('melanchol') || t.contains('sad')) return '😔 Melancholic';
+    if (t.contains('concern') || t.contains('worri')) return '😟 Concerned';
+    if (t.contains('skeptic') || t.contains('doubt')) return '🤨 Skeptical';
+    if (t.contains('candid') || t.contains('honest')) return '🎯 Candid';
+    if (t.contains('determin') || t.contains('resolut')) return '🔥 Determined';
+    if (t.contains('fierce') || t.contains('angry')) return '😤 Fierce';
+    if (t.contains('sarcas') || t.contains('witty')) return '😌 Dry Wit';
+    if (t.contains('fluster') || t.contains('bashful')) return '🤭 Flustered';
+    if (t.contains('awe') || t.contains('wonder')) return '✨ Awed';
+    if (t.contains('reliev')) return '😌 Relieved';
+    if (t.contains('hopeful')) return '🌱 Hopeful';
+    if (t.contains('curious')) return '🧐 Curious';
+    if (t.contains('excit') || t.contains('inspir')) return '⚡ Inspired';
+    if (t.contains('warm')) return '☀️ Warm';
+    return fallback.moodLabel;
   }
 }
 
@@ -446,12 +464,14 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
   final List<_ShioriTurn> _history = [];
 
   ShioriExpression _expression = ShioriExpression.idle;
+  String _rawMoodTag = '';
   int _momentIdx = -1;
   bool _precached = false;
 
   bool _thinking = false;
   String? _shioriReply;
   bool _canInsertReply = false;
+  bool _isCritiqueReply = false;
   String? _lastLearnedNote;
 
   late final AnimationController _breathCtrl;
@@ -536,22 +556,48 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
 
   @override
   void dispose() {
+    widget.appState.tts.stopShioriVoice();
     _autoMoodTimer?.cancel();
     _breathCtrl.dispose();
     _chatCtrl.dispose();
     super.dispose();
   }
 
+  void _speakLineIfEnabled(String text, ShioriExpression exp, {bool force = false}) {
+    if (!force && !widget.appState.prefs.shioriVoiceEnabled) return;
+    widget.appState.tts.speakAsShiori(text: text, moodTag: _rawMoodTag.isNotEmpty ? _rawMoodTag : exp.name);
+  }
+
+  Future<void> _listenToVoice() async {
+    if (_thinking) return;
+    await widget.appState.tts.stopShioriVoice();
+    final spoken = await AppIconService.startVoiceDictation();
+    if (!mounted) return;
+    if (spoken != null && spoken.trim().isNotEmpty) {
+      _talkToShiori(spoken.trim());
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Voice chat uses Android Speech Recognition—type or tap mic again!'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   void _onTapShiori() {
     if (_thinking) return;
     HapticFeedback.selectionClick();
     _lastInteract = DateTime.now();
+    final nextIdx = (_momentIdx + 1) % _characterMoments.length;
+    final moment = _characterMoments[nextIdx];
     setState(() {
       _shioriReply = null;
       _canInsertReply = false;
-      _momentIdx = (_momentIdx + 1) % _characterMoments.length;
-      _expression = _characterMoments[_momentIdx].expression;
+      _momentIdx = nextIdx;
+      _expression = moment.expression;
     });
+    _speakLineIfEnabled(moment.line, moment.expression);
   }
 
   /// Parses hidden `[MOOD:...]` and optional `[LEARN:...]` adaptive memory tags.
@@ -563,8 +609,11 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     var exp = fallback;
     final moodMatch = RegExp(r'^\[MOOD:([a-zA-Z]+)\]\s*').firstMatch(text);
     if (moodMatch != null) {
-      exp = ShioriExpressionMeta.fromTag(moodMatch.group(1) ?? '');
+      _rawMoodTag = (moodMatch.group(1) ?? '').trim();
+      exp = ShioriExpressionMeta.fromTag(_rawMoodTag);
       text = text.substring(moodMatch.end).trim();
+    } else {
+      _rawMoodTag = '';
     }
     String? learned;
     final learnRe = RegExp(r'\[LEARN:\s*([^\]]+)\]', caseSensitive: false);
@@ -630,6 +679,311 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     );
   }
 
+  List<(NovelProject, StoryNode)> _collectAllReadableChapters() {
+    final out = <(NovelProject, StoryNode)>[];
+    void walk(NovelProject novel, List<StoryNode> nodes) {
+      for (final n in nodes) {
+        final clean = n.plainText.replaceAll(inlineImageTokenRegex, '').trim();
+        if (clean.length >= 25) {
+          out.add((novel, n));
+        }
+        walk(novel, n.children);
+      }
+    }
+    final active = widget.appState.activeNovel;
+    if (active != null) walk(active, active.nodes);
+    for (final n in widget.appState.novels) {
+      if (n.id == active?.id) continue;
+      walk(n, n.nodes);
+    }
+    return out;
+  }
+
+  /// Real local honest manuscript critique when offline / no API key is configured.
+  (ShioriExpression, String) _buildLocalHonestCritique(
+    NovelProject novel,
+    StoryNode node,
+  ) {
+    final clean = node.plainText.replaceAll(inlineImageTokenRegex, ' ').trim();
+    final words = RegExp(r"\b[\w'’-]+\b")
+        .allMatches(clean)
+        .map((m) => m.group(0)!)
+        .toList();
+    final wordCount = words.length;
+    if (wordCount < 20) {
+      return (
+        ShioriExpression.thinking,
+        'Honestly? "${node.title}" only has $wordCount words right now—that\'s too short for a real critique. Write at least a couple of paragraphs first, then hit Honest Review and I\'ll tear into the pacing, dialogue, and hook for real.',
+      );
+    }
+
+    final sentences = clean
+        .split(RegExp(r'(?<=[.!?])\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final avgLen = sentences.isEmpty ? wordCount.toDouble() : wordCount / sentences.length;
+
+    // Longest sentence check (run-on detector)
+    String longestSent = sentences.isNotEmpty ? sentences.first : '';
+    int longestWords = 0;
+    for (final s in sentences) {
+      final wc = RegExp(r"\b[\w'’-]+\b").allMatches(s).length;
+      if (wc > longestWords) {
+        longestWords = wc;
+        longestSent = s;
+      }
+    }
+
+    // Filter / weak-word detector
+    final weakRe = RegExp(
+      r'\b(very|really|just|suddenly|basically|actually|quite|seemed|felt|started to|began to|looked like)\b',
+      caseSensitive: false,
+    );
+    final weakMatches = weakRe.allMatches(clean).map((m) => m.group(0)!.toLowerCase()).toList();
+
+    // Dialogue ratio
+    final quotedChars = RegExp(r'("[^"\n]+"|“[^”\n]+”)')
+        .allMatches(clean)
+        .fold<int>(0, (sum, m) => sum + (m.group(0)?.length ?? 0));
+    final dlgPct = clean.isEmpty ? 0 : ((quotedChars * 100) / clean.length).round();
+
+    // Repeated content word detector
+    const stopWords = {
+      'the', 'and', 'that', 'with', 'from', 'this', 'have', 'were', 'they',
+      'their', 'there', 'what', 'when', 'where', 'which', 'into', 'about',
+      'would', 'could', 'should', 'your', 'just', 'like', 'then', 'than',
+      'them', 'been', 'only', 'over', 'back', 'down', 'more', 'some', 'into',
+      'hers', 'his', 'him', 'her', 'she', 'you', 'was', 'for', 'are', 'but', 'not',
+    };
+    final freq = <String, int>{};
+    for (final w in words) {
+      final low = w.toLowerCase();
+      if (low.length >= 4 && !stopWords.contains(low)) {
+        freq[low] = (freq[low] ?? 0) + 1;
+      }
+    }
+    String? topWord;
+    int topCount = 0;
+    freq.forEach((k, v) {
+      if (v > topCount) {
+        topWord = k;
+        topCount = v;
+      }
+    });
+
+    final issues = <String>[];
+    if (weakMatches.length >= 3) {
+      final sampleWeak = weakMatches.toSet().take(4).join(', ');
+      issues.add(
+          '• Weak/filter words (${weakMatches.length}x: $sampleWeak) are softening your prose—cut them and replace with concrete action.');
+    }
+    if (longestWords >= 32) {
+      final clip = longestSent.length > 90
+          ? '${longestSent.substring(0, 90)}...'
+          : longestSent;
+      issues.add(
+          '• Run-on drag: your longest sentence is $longestWords words ("$clip"). Split it into two sharper beats.');
+    }
+    if (dlgPct == 0 && wordCount > 120) {
+      issues.add(
+          '• Zero dialogue across $wordCount words—unless this is pure reflection, the scene risks feeling distant and static.');
+    } else if (dlgPct > 72) {
+      issues.add(
+          '• Talking-heads risk ($dlgPct% dialogue): ground the conversation with body language and sensory surroundings.');
+    }
+    if (topWord != null && topCount >= 5 && (topCount / wordCount) > 0.018) {
+      issues.add(
+          '• Word echo: "$topWord" shows up $topCount times—trim or vary at least half of those.');
+    }
+    if (avgLen < 9) {
+      issues.add(
+          '• Choppy rhythm (avg ${avgLen.toStringAsFixed(1)} words/sentence)—combine a few short beats so the pacing breathes.');
+    } else if (avgLen > 23) {
+      issues.add(
+          '• Heavy cadence (avg ${avgLen.toStringAsFixed(1)} words/sentence)—drop in short punchy lines to create contrast.');
+    }
+    if (issues.isEmpty) {
+      issues.add(
+          '• Rhythm and cleanliness are solid (avg ${avgLen.toStringAsFixed(1)} words/sentence, $dlgPct% dialogue), so push harder on subtext: make sure every paragraph either raises tension or reveals character.');
+    }
+
+    final buf = StringBuffer()
+      ..writeln('Okay, I actually read "${node.title}" ($wordCount words) from "${novel.title}". No sugarcoating:')
+      ..writeln()
+      ..writeln(issues.join('\n'))
+      ..writeln()
+      ..write('Add a free API key in Studio Settings if you want me to critique your plot logic, character voice, and line-by-line subtext too!');
+
+    return (ShioriExpression.reading, buf.toString());
+  }
+
+  Future<void> _handleHonestReviewButton() async {
+    final activeNovel = widget.appState.activeNovel;
+    final activeNode = _activeNode;
+    if (activeNovel != null &&
+        activeNode != null &&
+        activeNode.plainText.replaceAll(inlineImageTokenRegex, '').trim().length >= 25) {
+      await _runHonestReview(activeNovel, activeNode);
+      return;
+    }
+
+    final chapters = _collectAllReadableChapters();
+    if (chapters.isEmpty) {
+      setState(() {
+        _expression = ShioriExpression.thinking;
+        _isCritiqueReply = false;
+        _shioriReply =
+            'There\'s nothing written yet for me to review! Draft at least a paragraph in any work, then tap Honest Review and I\'ll give you a real, no-sugarcoating critique.';
+      });
+      _speakLineIfEnabled(_shioriReply!, ShioriExpression.thinking);
+      return;
+    }
+
+    if (chapters.length == 1) {
+      await _runHonestReview(chapters.first.$1, chapters.first.$2);
+      return;
+    }
+
+    // Let user pick which chapter/work Shiori should read & critique
+    final picked = await showModalBottomSheet<(NovelProject, StoryNode)>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => ListView.separated(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        itemCount: chapters.length + 1,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          if (i == 0) {
+            return const ListTile(
+              leading: Icon(Icons.rate_review_rounded),
+              title: Text(
+                'Pick a chapter for Shiori to read & review honestly',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              ),
+            );
+          }
+          final (nov, nd) = chapters[i - 1];
+          return ListTile(
+            title: Text(nd.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${nov.title} · ${nd.ownWordCount} words'),
+            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+            onTap: () => Navigator.pop(ctx, (nov, nd)),
+          );
+        },
+      ),
+    );
+    if (picked != null && mounted) {
+      await _runHonestReview(picked.$1, picked.$2);
+    }
+  }
+
+  /// Shiori reads the actual manuscript text and gives a sharp, honest, anti-sycophancy review.
+  Future<void> _runHonestReview(NovelProject novel, StoryNode node) async {
+    if (_thinking) return;
+    HapticFeedback.selectionClick();
+    FocusScope.of(context).unfocus();
+    _lastInteract = DateTime.now();
+
+    if (!_hasApiKey) {
+      widget.appState.incrementShioriChatCount();
+      final (exp, reply) = _buildLocalHonestCritique(novel, node);
+      setState(() {
+        _expression = exp;
+        _shioriReply = reply;
+        _canInsertReply = false;
+        _isCritiqueReply = true;
+        _lastLearnedNote = null;
+      });
+      _speakLineIfEnabled(reply, exp);
+      return;
+    }
+
+    setState(() {
+      _thinking = true;
+      _expression = ShioriExpression.reading;
+      _canInsertReply = false;
+      _isCritiqueReply = true;
+    });
+
+    try {
+      final rawText = node.plainText.replaceAll(inlineImageTokenRegex, '').trim();
+      final excerpt =
+          rawText.length > 8500 ? rawText.substring(rawText.length - 8500) : rawText;
+      final authorName = widget.appState.prefs.authorName.trim().isEmpty
+          ? 'Writer'
+          : widget.appState.prefs.authorName.trim();
+
+      final loreLines = novel.loreEntries
+          .take(8)
+          .map((l) => '- ${l.name} (${l.role}): ${l.traits}')
+          .join('\n');
+
+      final prompt = StringBuffer()
+        ..writeln('You are Shiori (栞), $authorName\'s sharp, brutally honest yet genuinely supportive editorial partner inside Writer\'s Craft.')
+        ..writeln('TASK: Read the ACTUAL chapter text below and give a real, honest literary critique—NOT empty praise.')
+        ..writeln()
+        ..writeln('STRICT HONESTY RULES (NON-NEGOTIABLE):')
+        ..writeln('- NEVER open with generic praise like "This is really good!", "Great job!", "I love your writing!", or "You have a real gift!".')
+        ..writeln('- Be honest about real flaws: weak opening hooks, telling instead of showing, flat or on-the-nose dialogue, pacing drags, repetitive phrasing, unclear motivation, or unearned emotion.')
+        ..writeln('- Give REALISTIC scores out of 10 (a rough first draft should get 4–6/10, not an inflated 9/10).')
+        ..writeln('- Quote 2–3 exact short phrases from the draft to prove you actually read it.')
+        ..writeln('- Stay in Shiori\'s sharp, human, caring voice—honest because you want the story to be genuinely great, never cruel or robotic.')
+        ..writeln('- Start with [MOOD:reading] or [MOOD:thinking].')
+        ..writeln()
+        ..writeln('OUTPUT STRUCTURE (clean & concise, no fluff):')
+        ..writeln('1. Honest Verdict & Scores (Hook/Pacing X/10 · Dialogue/Voice X/10 · Emotion/Tension X/10)')
+        ..writeln('2. What Actually Landed (1–2 specific moments that genuinely worked—skip if nothing stood out yet)')
+        ..writeln('3. What Needs Real Work (3 concrete weaknesses with short verbatim quotes from the draft)')
+        ..writeln('4. Exact Fixes (2–3 specific, actionable rewrites or cuts to make this chapter stronger right now)')
+        ..writeln()
+        ..writeln('Book: "${novel.title}" (${novel.projectType.label} · ${novel.genre})')
+        ..writeln(novel.synopsis.trim().isNotEmpty ? 'Synopsis: ${novel.synopsis.trim()}' : '')
+        ..writeln(loreLines.isNotEmpty ? 'Characters/Lore:\n$loreLines' : '')
+        ..writeln('Chapter: "${node.title}" (${node.ownWordCount} words)')
+        ..writeln('--- FULL DRAFT TO CRITIQUE ---')
+        ..writeln(excerpt);
+
+      final raw = await CraftAiService.generate(
+        apiKey: _apiKey,
+        prompt: prompt.toString(),
+        preferredModel: widget.appState.prefs.preferredAiModel,
+      );
+
+      if (!mounted) return;
+      final (exp, cleanReply, learnedNote) =
+          _parseShioriResponse(raw, ShioriExpression.reading);
+      widget.appState.incrementShioriChatCount();
+      if (learnedNote != null && learnedNote.isNotEmpty) {
+        widget.appState.addShioriMemory(learnedNote);
+      }
+      _history.add(_ShioriTurn('user', 'Give me an honest review of "${node.title}".'));
+      _history.add(_ShioriTurn('shiori', cleanReply));
+      _lastInteract = DateTime.now();
+
+      setState(() {
+        _thinking = false;
+        _expression = exp;
+        _shioriReply = cleanReply;
+        _lastLearnedNote = learnedNote;
+        _canInsertReply = false;
+        _isCritiqueReply = true;
+      });
+      _speakLineIfEnabled(cleanReply, exp);
+    } catch (_) {
+      if (!mounted) return;
+      final (exp, fallback) = _buildLocalHonestCritique(novel, node);
+      setState(() {
+        _thinking = false;
+        _expression = exp;
+        _shioriReply = fallback;
+        _canInsertReply = false;
+        _isCritiqueReply = true;
+      });
+    }
+  }
+
   Future<void> _talkToShiori(
     String userText, {
     bool isDraftingAction = false,
@@ -637,6 +991,18 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
   }) async {
     final msg = userText.trim();
     if (msg.isEmpty || _thinking) return;
+    _isCritiqueReply = false;
+    final lowMsg = msg.toLowerCase();
+    final wantsHonestReview = !isDraftingAction &&
+        (lowMsg.contains('honest review') ||
+            lowMsg.contains('critique my') ||
+            lowMsg.contains('review my') ||
+            lowMsg.contains('roast my') ||
+            lowMsg.contains('rate my'));
+    if (wantsHonestReview) {
+      await _handleHonestReviewButton();
+      return;
+    }
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
     _lastInteract = DateTime.now();
@@ -650,6 +1016,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         _canInsertReply = false;
         _lastLearnedNote = null;
       });
+      _speakLineIfEnabled(reply, exp);
       return;
     }
 
@@ -684,13 +1051,14 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         ..writeln('- NEVER break character or mention Gemini, OpenAI, Claude, AI models, system prompts, or being an AI assistant.')
         ..writeln('INTELLIGENCE, HONESTY & CAPABILITY:')
         ..writeln('- Think critically before answering: break down tough problems, spot contradictions or weak logic, and distinguish facts from guesses.')
-        ..writeln('- Prioritize useful truth over empty praise: if a plot beat, argument, or plan has a flaw, say so kindly and directly and offer a stronger alternative.')
+        ..writeln('- STRICT ANTI-SYCOPHANCY: Never default to 'this is great!' or empty flattery. Whenever reviewing or discussing $authorName's writing, read the actual draft text carefully, point out real flaws (flat dialogue, telling instead of showing, weak hooks, pacing drags, clichés, or unclear logic) directly and honestly, quote the weak spots, and give concrete fixes.')
         ..writeln('- Never invent facts, quotes, or claims; be honest when unsure.')
         ..writeln('- Adapt effortlessly to whatever $authorName brings up—creative writing, story critique, coding/debugging, math/logic, studying, planning, or casual conversation—matching depth to complexity.')
         ..writeln('- Maintain continuity with the active story and recent conversation without asking $authorName to repeat things.')
         ..writeln('EMOTION TAG RULE (REQUIRED):')
-        ..writeln('- Start EVERY reply with exactly ONE hidden tag as the very first token: [MOOD:idle], [MOOD:happy], [MOOD:reading], [MOOD:thinking], [MOOD:surprised], or [MOOD:shy] matching the genuine emotion of your reply.')
-        ..writeln('- Keep casual chat tight and spontaneous (2-5 natural sentences); give deeper or complete output when asked to draft, critique, code, or solve a complex problem.')
+        ..writeln('- Start EVERY reply with exactly ONE hidden tag as the very first token expressing your genuine nuanced human emotion, e.g. [MOOD:warm], [MOOD:playful], [MOOD:teasing], [MOOD:proud], [MOOD:excited], [MOOD:awed], [MOOD:curious], [MOOD:skeptical], [MOOD:candid], [MOOD:determined], [MOOD:fierce], [MOOD:sarcastic], [MOOD:empathetic], [MOOD:comforting], [MOOD:tender], [MOOD:nostalgic], [MOOD:melancholic], [MOOD:concerned], [MOOD:flustered], [MOOD:relieved], [MOOD:hopeful], [MOOD:reading], or [MOOD:idle].')
+        ..writeln('- Keep casual chat tight, lively, and spoken-natural (2-4 crisp sentences so it sounds great read aloud in your voice); give deeper complete output when asked to draft, critique, code, or solve a complex problem.')
+        ..writeln('- BE ENGAGING & PROACTIVE: React genuinely to what $authorName said, offer a sharp concrete idea or perspective, and when brainstorming or chatting casually, occasionally spark the next beat with one brief, natural follow-up question—like a real writing partner sitting beside them.')
         ..writeln('ADAPTIVE MEMORY & PERSONALIZATION:')
         ..writeln('- Relationship stage with $authorName: ${widget.appState.shioriBondLabel} (${widget.appState.prefs.shioriChatCount} chats together). Let your warmth, familiarity, and inside rapport grow naturally with this stage.')
         ..writeln('- Subtly adapt your tone, humor, feedback style, and creative ideas to what you already know about $authorName—never robotically say "according to my memory".')
@@ -751,6 +1119,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         _lastLearnedNote = learnedNote;
         _canInsertReply = isDraftingAction || _activeNode != null;
       });
+      _speakLineIfEnabled(cleanReply, exp);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -797,18 +1166,27 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     final name = widget.appState.prefs.authorName.trim().isEmpty
         ? 'Writer'
         : widget.appState.prefs.authorName.trim();
+    final todayWords = widget.appState.todayWordsWritten;
+    final goal = widget.appState.prefs.dailyWordGoal;
+    final streak = widget.appState.globalStreakDays;
     final activeTitle = widget.appState.activeNovel?.title;
+    if (todayWords >= goal && goal > 0) {
+      return 'You already crushed your $goal-word goal today, $name ($todayWords words)! Want to push even further, or celebrate and brainstorm something fun?';
+    }
     if (activeTitle != null && activeTitle.trim().isNotEmpty) {
-      return 'Welcome back, $name. The sunlight is warm today—shall we work on "$activeTitle", or do you just want to talk for a minute?';
+      return 'Welcome back, $name! Ready to dive back into "$activeTitle", test a dialogue scene together, or just talk for a minute?';
+    }
+    if (streak >= 3) {
+      return 'Hey $name—$streak days straight on your streak! That momentum is awesome. What scene or wild idea are we chasing today?';
     }
     final hour = DateTime.now().hour;
     if (hour < 12) {
-      return 'Good morning, $name. Your desk is ready and the ink is fresh—what story is on your mind today?';
+      return 'Good morning, $name! Your desk is sunlit and the ink is fresh—what story is pulling at your head today?';
     }
     if (hour < 18) {
-      return 'Hey $name, glad you dropped by the study. Tell me what you\'re imagining, or tap a prompt below!';
+      return 'Hey $name, glad you dropped by the study! Tap the mic or tell me what you\'re imagining—I\'m all ears.';
     }
-    return 'Evening, $name. Late-night writing sessions are my favorite—tell me where your story is headed tonight.';
+    return 'Evening, $name. Late-night writing sessions are honestly the best—where is your story headed tonight?';
   }
 
   @override
@@ -873,8 +1251,95 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      ValueListenableBuilder<bool>(
+                        valueListenable: widget.appState.tts.shioriSpeakingNotifier,
+                        builder: (ctx, isSpeaking, _) {
+                          final voiceOn = widget.appState.prefs.shioriVoiceEnabled;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                Text(
+                                  'Shiori 栞',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: cs.primary,
+                                  ),
+                                ),
+                                if (isSpeaking) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: cs.primary.withOpacity(0.18),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      'Speaking…',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: cs.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const Spacer(),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () {
+                                    if (isSpeaking) {
+                                      widget.appState.tts.stopShioriVoice();
+                                    } else {
+                                      _speakLineIfEnabled(dialogue, _expression, force: true);
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    child: Icon(
+                                      isSpeaking
+                                          ? Icons.stop_circle_outlined
+                                          : Icons.play_circle_outline_rounded,
+                                      size: 18,
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () {
+                                    final next = !voiceOn;
+                                    widget.appState.updatePreferences(
+                                        shioriVoiceEnabled: next);
+                                    if (!next) {
+                                      widget.appState.tts.stopShioriVoice();
+                                    }
+                                    setState(() {});
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    child: Icon(
+                                      voiceOn
+                                          ? Icons.volume_up_rounded
+                                          : Icons.volume_off_rounded,
+                                      size: 18,
+                                      color: voiceOn
+                                          ? cs.primary
+                                          : cs.onSurface.withOpacity(0.42),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 155),
+                        constraints: BoxConstraints(maxHeight: _isCritiqueReply ? 290 : 165),
                         child: SingleChildScrollView(
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 300),
@@ -990,6 +1455,12 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                   children: [
                     _promptChip(
                       cs,
+                      '🎯 Honest Review',
+                      _handleHonestReviewButton,
+                    ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
                       '✨ Spark a Twist',
                       () => _talkToShiori(
                         'Shiori, suggest one surprising, emotionally grounded plot twist for my story!',
@@ -1013,6 +1484,15 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
                       () => _talkToShiori(
                         'Shiori, read over my current chapter and tell me honestly how the pacing feels and one way to sharpen it.',
                         fallbackExpression: ShioriExpression.reading,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _promptChip(
+                      cs,
+                      '🎭 Roleplay',
+                      () => _talkToShiori(
+                        'Shiori, let\'s roleplay! Step into the voice of a character from my active story (or invent a rival) and hit me with an intense opening line of dialogue so I can reply in character.',
+                        fallbackExpression: ShioriExpression.happy,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1045,9 +1525,17 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
 
               const SizedBox(height: 10),
 
-              // Direct Character Chat Input with Shiori
+              // Direct Voice & Text Character Chat Input with Shiori
               Row(
                 children: [
+                  if (Platform.isAndroid) ...[
+                    IconButton.filledTonal(
+                      tooltip: 'Talk to Shiori with your voice',
+                      onPressed: _thinking ? null : _listenToVoice,
+                      icon: const Icon(Icons.mic_rounded, size: 19),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Expanded(
                     child: TextField(
                       controller: _chatCtrl,

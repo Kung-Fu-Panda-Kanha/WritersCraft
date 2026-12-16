@@ -514,6 +514,18 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               },
                             ),
                             const Divider(height: 1, indent: 52),
+                            _SettingsSwitchRow(
+                              icon: Icons.record_voice_over_outlined,
+                              title: 'Shiori Anime Voice',
+                              subtitle:
+                                  'Shiori speaks replies aloud in a bright, expressive voice',
+                              value: prefs.shioriVoiceEnabled,
+                              onChanged: (v) {
+                                appState.updatePreferences(shioriVoiceEnabled: v);
+                                if (!v) appState.tts.stopShioriVoice();
+                              },
+                            ),
+                            const Divider(height: 1, indent: 52),
                             _SettingsNavRow(
                               icon: Icons.bookmark_added_outlined,
                               title: "Shiori's Adaptive Memory",

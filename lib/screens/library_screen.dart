@@ -136,7 +136,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: ringColor.withOpacity(0.4),
-                          width: 1.5,
+                          width: 0.85,
                         ),
                       ),
                       child: ClipOval(
@@ -220,7 +220,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: colorScheme.primary.withOpacity(0.65),
-                        width: 1.5,
+                        width: 0.85,
                       ),
                     ),
                     child: const ClipOval(

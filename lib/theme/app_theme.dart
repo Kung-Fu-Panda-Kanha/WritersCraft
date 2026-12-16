@@ -109,6 +109,7 @@ class StudioPreferences {
   bool hasCompletedWalkthrough;
   List<String> shioriMemories;
   int shioriChatCount;
+  bool shioriVoiceEnabled;
 
   StudioPreferences({
     this.themePreset = AppThemePreset.obsidian,
@@ -161,6 +162,7 @@ class StudioPreferences {
     this.hasCompletedWalkthrough = false,
     List<String>? shioriMemories,
     this.shioriChatCount = 0,
+    this.shioriVoiceEnabled = true,
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
         customSlashCommands = customSlashCommands ?? [],
         soundtracks = soundtracks ?? <SoundtrackItem>[],
@@ -218,6 +220,7 @@ class StudioPreferences {
         'hasCompletedWalkthrough': hasCompletedWalkthrough,
         'shioriMemories': shioriMemories,
         'shioriChatCount': shioriChatCount,
+        'shioriVoiceEnabled': shioriVoiceEnabled,
       };
 
   factory StudioPreferences.fromJson(Map<String, dynamic> json) {
@@ -293,6 +296,7 @@ class StudioPreferences {
           .take(24)
           .toList(),
       shioriChatCount: ((json['shioriChatCount'] as num?)?.toInt() ?? 0).clamp(0, 1000000),
+      shioriVoiceEnabled: json['shioriVoiceEnabled'] != false,
     );
   }
 }

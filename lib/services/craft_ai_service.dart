@@ -1123,6 +1123,8 @@ $tail''';
     required StoryNode node,
     required String passage,
     String preferredModel = '',
+    String previousContext = '',
+    Map<String, String> existingCast = const {},
   }) async {
     final cleanKey = apiKey.trim();
     if (cleanKey.isEmpty || passage.trim().isEmpty) return [];
@@ -1134,18 +1136,32 @@ $tail''';
         .where((n) => n.trim().isNotEmpty)
         .join(', ');
 
-    final prompt = '''
-You are a Voice & Audio Drama Director for "${novel.title}" (Scene: "${node.title}").
-${loreNames.isNotEmpty ? 'Known characters: $loreNames' : ''}
+    final castSummary = existingCast.entries
+        .where((e) => e.key.toLowerCase() != 'narrator')
+        .take(12)
+        .map((e) => '${e.key} (${e.value})')
+        .join(', ');
+    final prevSnippet = previousContext.trim().isEmpty
+        ? ''
+        : 'Immediate preceding story context (for emotional continuity only — do NOT repeat it): "${previousContext.trim()}"
+';
 
+    final prompt = '''
+You are a Live Real-Time Voice & Emotion Director for "${novel.title}" (Scene: "${node.title}").
+${loreNames.isNotEmpty ? 'Known characters: $loreNames
+' : ''}${castSummary.isNotEmpty ? 'Established cast voices (keep identical gender/ageGroup): $castSummary
+' : ''}$prevSnippet
+Continuously analyze the passage's subtext, emotional shifts, pacing, and dialogue context automatically — no user voice instructions are needed.
 Split the passage below into sequential spoken segments in the EXACT order of the text, without rewriting or skipping words.
-For each segment assign:
+Keep "Narrator" constant for all narrative prose and dialogue tags, and cast every speaking character with a distinct perspective, gender, and age group:
 - "speaker": "Narrator" for narration, or the character's name for dialogue.
-- "emotion": one of [neutral, warm, tense, sad, excited, whisper, angry, mysterious].
+- "gender": one of [female, male, neutral] ("neutral" for Narrator).
+- "ageGroup": one of [child, young, adult, elder] ("adult" for Narrator).
+- "emotion": pick the exact nuanced human emotion from [neutral, warm, tender, affectionate, nostalgic, hopeful, relieved, joyful, excited, amused, proud, awed, tense, anxious, fearful, panicked, mysterious, whisper, sad, grieving, lonely, vulnerable, ashamed, angry, furious, sarcastic, disgusted, determined, urgent, confused].
 - "text": the exact text for that segment (strip outer quotation marks for dialogue).
 
 Return STRICTLY a valid JSON array:
-[{"speaker":"Narrator","emotion":"tense","text":"..."},{"speaker":"Elena","emotion":"whisper","text":"..."}]
+[{"speaker":"Narrator","gender":"neutral","ageGroup":"adult","emotion":"tense","text":"..."},{"speaker":"Elder Rowan","gender":"male","ageGroup":"elder","emotion":"warm","text":"..."}]
 
 --- PASSAGE ---
 $trimmed''';
@@ -1173,8 +1189,12 @@ $trimmed''';
       if (txt.isEmpty) continue;
       final speaker = (item['speaker'] ?? 'Narrator').toString().trim();
       final emotion = TtsEmotion.fromTag((item['emotion'] ?? 'neutral').toString());
+      final gender = CharacterGender.fromTag((item['gender'] ?? 'neutral').toString());
+      final ageGroup = CharacterAgeGroup.fromTag((item['ageGroup'] ?? 'adult').toString());
       out.add(TtsVoiceSegment(
         speaker: speaker.isEmpty ? 'Narrator' : speaker,
+        gender: speaker.toLowerCase() == 'narrator' ? CharacterGender.neutral : gender,
+        ageGroup: speaker.toLowerCase() == 'narrator' ? CharacterAgeGroup.adult : ageGroup,
         emotion: emotion,
         text: txt,
       ));

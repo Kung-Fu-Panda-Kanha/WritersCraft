@@ -448,6 +448,7 @@ class AppState extends ChangeNotifier {
     String? geminiApiKey,
     String? preferredAiModel,
     bool? quietEditorialMode,
+    bool? shioriVoiceEnabled,
   }) {
     if (themePreset != null) _prefs.themePreset = themePreset;
     if (accentColorValue != null) _prefs.accentColorValue = accentColorValue;
@@ -504,6 +505,7 @@ class AppState extends ChangeNotifier {
     if (geminiApiKey != null) _prefs.geminiApiKey = geminiApiKey;
     if (preferredAiModel != null) _prefs.preferredAiModel = preferredAiModel.trim();
     if (quietEditorialMode != null) _prefs.quietEditorialMode = quietEditorialMode;
+    if (shioriVoiceEnabled != null) _prefs.shioriVoiceEnabled = shioriVoiceEnabled;
     _storage.savePreferences(_prefs);
     notifyListeners();
   }

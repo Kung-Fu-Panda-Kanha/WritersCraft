@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_tts/flutter_tts.dart';
+import '../services/studio_tts_service.dart';
 import '../models/novel_models.dart';
 import '../services/markdown_rich_text_converter.dart';
 import '../services/studio_audio_service.dart';
@@ -55,8 +55,10 @@ class BookReaderView extends StatefulWidget {
 class _BookReaderViewState extends State<BookReaderView> {
   static final Map<String, int> _savedPageByNovel = {};
   late final PageController _pageController;
-  final FlutterTts _tts = FlutterTts();
   int _pageIndex = 0;
+  bool _liveReadActive = false;
+  bool _autoTurnPages = true;
+  bool _isAutoAdvancing = false;
   bool _useAppTheme = true;
   bool _immersiveChrome = false;
   _EpubPaper _paper = _EpubPaper.cream;
@@ -68,7 +70,6 @@ class _BookReaderViewState extends State<BookReaderView> {
   bool _justify = true;
   bool _showAa = false;
   final Map<String, TextSpan> _spanCache = {};
-  bool _isSpeaking = false;
   double _ttsRate = 0.48;
   String _ttsLang = 'auto';
 
@@ -78,89 +79,122 @@ class _BookReaderViewState extends State<BookReaderView> {
     final nid = widget.appState.activeNovel?.id;
     _pageIndex = nid != null ? (_savedPageByNovel[nid] ?? 0) : 0;
     _pageController = PageController(initialPage: _pageIndex);
-    if (!Platform.isLinux) {
-      _tts.setCompletionHandler(() {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-      _tts.setCancelHandler(() {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-      _tts.setErrorHandler((_) {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-    }
   }
 
   @override
   void dispose() {
-    if (!Platform.isLinux) {
-      _tts.stop();
+    if (_liveReadActive) {
+      widget.appState.tts.stop();
     }
     _pageController.dispose();
     super.dispose();
   }
 
   Future<void> _stopSpeech() async {
-    if (!Platform.isLinux) {
-      try {
-        await _tts.stop();
-      } catch (_) {}
-    }
-    if (mounted && _isSpeaking) {
-      setState(() => _isSpeaking = false);
-    }
+    _liveReadActive = false;
+    _isAutoAdvancing = false;
+    await widget.appState.tts.stop();
+    if (mounted) setState(() {});
   }
 
-  Future<void> _toggleReadAloud(NovelProject novel, _BookPageEntry entry) async {
-    HapticFeedback.selectionClick();
-    if (Platform.isLinux) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Read Aloud TTS is available on Android, iOS, macOS, and Windows.')),
-      );
-      return;
+  String _extractPageSpeechText(NovelProject novel, _BookPageEntry entry) {
+    if (entry.isFrontCover) {
+      return '${novel.title}${novel.author.isNotEmpty ? ', by ${novel.author}' : ''}.';
     }
-    if (_isSpeaking) {
+    if (entry.isBackCover) {
+      return novel.backCoverBlurb.trim().isNotEmpty
+          ? novel.backCoverBlurb.trim()
+          : novel.synopsis.trim();
+    }
+    final raw = (entry.node?.plainText ?? '')
+        .replaceAll(inlineImageTokenRegex, ' ')
+        .trim();
+    if (raw.isEmpty) return '';
+    return '${entry.node?.title ?? ''}.
+$raw'.trim();
+  }
+
+  Future<void> _startLiveReadForPage(
+    NovelProject novel,
+    List<_BookPageEntry> entries,
+    int pageIdx,
+  ) async {
+    if (pageIdx < 0 || pageIdx >= entries.length) {
       await _stopSpeech();
       return;
     }
-
-    String speakText;
-    if (entry.isFrontCover) {
-      speakText = '${novel.title}${novel.author.isNotEmpty ? ', by ${novel.author}' : ''}.';
-    } else if (entry.isBackCover) {
-      speakText = novel.backCoverBlurb.trim().isNotEmpty
-          ? novel.backCoverBlurb.trim()
-          : novel.synopsis.trim();
-    } else {
-      final raw = (entry.node?.plainText ?? '')
-          .replaceAll(inlineImageTokenRegex, ' ')
-          .trim();
-      speakText = '${entry.node?.title ?? ''}. $raw'.trim();
+    final entry = entries[pageIdx];
+    final speakText = _extractPageSpeechText(novel, entry);
+    if (speakText.isEmpty) {
+      if (_autoTurnPages && pageIdx + 1 < entries.length) {
+        _advanceToNextPageLive(novel, entries, pageIdx + 1);
+      } else {
+        await _stopSpeech();
+      }
+      return;
     }
 
-    if (speakText.isEmpty) return;
-    try {
-      if (_ttsLang != 'auto') {
-        await _tts.setLanguage(_ttsLang);
-      }
-      await _tts.setSpeechRate(_ttsRate);
-      await _tts.setVolume(1.0);
-      await _tts.setPitch(1.0);
-      setState(() => _isSpeaking = true);
-      await _tts.speak(speakText);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isSpeaking = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not start Text-to-Speech: $e')),
-        );
-      }
+    final tts = widget.appState.tts;
+    tts.setBaseRateOffset(_ttsRate - 0.48);
+    _liveReadActive = true;
+    if (mounted) setState(() {});
+
+    await tts.playLivePageStream(
+      text: speakText,
+      apiKey: widget.appState.prefs.geminiApiKey,
+      novel: novel,
+      node: entry.node,
+      preferredModel: widget.appState.prefs.preferredAiModel,
+      languageCode: _ttsLang == 'auto' ? null : _ttsLang,
+      onPageFinished: () {
+        if (!mounted || !_liveReadActive) return;
+        if (_autoTurnPages && pageIdx + 1 < entries.length) {
+          _advanceToNextPageLive(novel, entries, pageIdx + 1);
+        } else {
+          setState(() => _liveReadActive = false);
+        }
+      },
+    );
+  }
+
+  void _advanceToNextPageLive(
+    NovelProject novel,
+    List<_BookPageEntry> entries,
+    int nextIdx,
+  ) {
+    if (!mounted || !_liveReadActive || nextIdx >= entries.length) return;
+    _isAutoAdvancing = true;
+    _pageController.animateToPage(
+      nextIdx,
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _toggleReadAloud(
+    NovelProject novel,
+    List<_BookPageEntry> entries,
+    int pageIdx,
+  ) async {
+    HapticFeedback.selectionClick();
+    if (Platform.isLinux) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Live Voice Read is available on Android and Windows.'),
+        ),
+      );
+      return;
     }
+    final st = widget.appState.tts.stateNotifier.value;
+    if (_liveReadActive || st.isPlaying || st.isPreparing) {
+      await _stopSpeech();
+      return;
+    }
+    await _startLiveReadForPage(novel, entries, pageIdx);
   }
 
   void _goToPage(int target) {
     HapticFeedback.selectionClick();
-    _stopSpeech();
     _pageController.animateToPage(
       target,
       duration: const Duration(milliseconds: 280),
@@ -530,16 +564,27 @@ class _BookReaderViewState extends State<BookReaderView> {
                             ),
                           ),
                         ),
-                        IconButton(
-                          tooltip: _isSpeaking ? 'Stop Read Aloud' : 'Read Aloud (TTS)',
-                          icon: Icon(
-                            _isSpeaking
-                                ? Icons.stop_circle_outlined
-                                : Icons.volume_up_outlined,
-                            size: 18,
-                            color: _isSpeaking ? appCs.primary : muted,
-                          ),
-                          onPressed: () => _toggleReadAloud(novel, currentEntry),
+                        ValueListenableBuilder<TtsPlaybackState>(
+                          valueListenable: widget.appState.tts.stateNotifier,
+                          builder: (_, ttsState, __) {
+                            final active = _liveReadActive ||
+                                ttsState.isPlaying ||
+                                ttsState.isPreparing;
+                            return IconButton(
+                              tooltip: active
+                                  ? 'Stop Live Voice AI'
+                                  : 'Live Voice AI (Auto Emotion & Cast)',
+                              icon: Icon(
+                                active
+                                    ? Icons.stop_circle_rounded
+                                    : Icons.record_voice_over_rounded,
+                                size: 18,
+                                color: active ? appCs.primary : muted,
+                              ),
+                              onPressed: () =>
+                                  _toggleReadAloud(novel, entries, idx),
+                            );
+                          },
                         ),
                         IconButton(
                           tooltip: 'Book Covers & Export (.PDF / .EPUB / .HTML)',
@@ -735,7 +780,10 @@ class _BookReaderViewState extends State<BookReaderView> {
                           child: ChoiceChip(
                             label: Text(sp.$1, style: const TextStyle(fontSize: 10.5)),
                             selected: (_ttsRate - sp.$2).abs() < 0.03,
-                            onSelected: (_) => setState(() => _ttsRate = sp.$2),
+                            onSelected: (_) {
+                              setState(() => _ttsRate = sp.$2);
+                              widget.appState.tts.setBaseRateOffset(sp.$2 - 0.48);
+                            },
                           ),
                         ),
                       const Spacer(),
@@ -764,6 +812,126 @@ class _BookReaderViewState extends State<BookReaderView> {
               ),
             ),
 
+          // Live Contextual Voice AI Bar (auto-appears during live voice read; zero setup needed)
+          ValueListenableBuilder<TtsPlaybackState>(
+            valueListenable: widget.appState.tts.stateNotifier,
+            builder: (_, ttsState, __) {
+              if (!_liveReadActive && !ttsState.isPlaying && !ttsState.isPreparing) {
+                return const SizedBox.shrink();
+              }
+              final emoColor = Color(ttsState.currentEmotion.colorHex);
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                decoration: BoxDecoration(
+                  color: bg,
+                  border: Border(bottom: BorderSide(color: border.withOpacity(0.6), width: 0.7)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: emoColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          ttsState.isPreparing
+                              ? 'LIVE AI · ANALYZING'
+                              : ttsState.currentSpeaker,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: fg,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: emoColor.withOpacity(0.11),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${ttsState.currentEmotion.label} · ${ttsState.currentVoiceBadge}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: emoColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () =>
+                              setState(() => _autoTurnPages = !_autoTurnPages),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
+                            child: Text(
+                              _autoTurnPages ? 'Auto ↻' : '1 Page',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: _autoTurnPages ? appCs.primary : muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => widget.appState.tts.skipToNext(),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(Icons.skip_next_rounded,
+                                size: 17, color: fg),
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _stopSpeech,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(Icons.stop_rounded,
+                                size: 17, color: emoColor),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (ttsState.currentSnippet.isNotEmpty ||
+                        (ttsState.statusMessage ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        ttsState.isPreparing
+                            ? (ttsState.statusMessage ??
+                                'Analyzing page words & emotional context...')
+                            : ttsState.currentSnippet,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
+
           // Swipe-to-Flip Interactive Book PageView with subtle spine shadow & tap-to-immerse
           Expanded(
             child: Stack(
@@ -789,9 +957,13 @@ class _BookReaderViewState extends State<BookReaderView> {
                     itemCount: entries.length,
                     onPageChanged: (newIdx) {
                       HapticFeedback.selectionClick();
-                      _stopSpeech();
+                      final keepLiveReading = _liveReadActive || _isAutoAdvancing;
+                      _isAutoAdvancing = false;
                       _savedPageByNovel[novel.id] = newIdx;
                       setState(() => _pageIndex = newIdx);
+                      if (keepLiveReading) {
+                        _startLiveReadForPage(novel, entries, newIdx);
+                      }
                       final node = entries[newIdx].node;
                       if (node != null) {
                         final audio = widget.appState.audio;
@@ -967,8 +1139,8 @@ class _BookReaderViewState extends State<BookReaderView> {
                             ),
                             Expanded(
                               child: Text(
-                                _isSpeaking
-                                    ? 'Speaking · ${idx + 1} / ${entries.length}'
+                                _liveReadActive
+                                    ? 'Live Voice AI · ${idx + 1} / ${entries.length}'
                                     : readMins > 0
                                         ? '${idx + 1} / ${entries.length} · $readMins min'
                                         : '${idx + 1} / ${entries.length} · Tap to immerse',

@@ -21,8 +21,8 @@ class AppUpdateInfo {
 
 /// Zero-dependency GitHub Releases In-App Update Checker & First-Launch "What's New" sheet.
 class AppUpdateService {
-  static const String currentVersion = '1.1.1';
-  static const int currentBuildNumber = 73;
+  static const String currentVersion = '1.1.7';
+  static const int currentBuildNumber = 79;
   static const String githubOwner = 'Kung-Fu-Panda-Kanha';
   static const String githubRepo = 'WritersCraft';
 
@@ -30,12 +30,12 @@ class AppUpdateService {
 
   static const List<(String, String)> whatsNewHighlights = [
     (
-      'Quick Capture Scratchpad (1-Tap Append)',
-      'Jot sudden dialogue, metaphors, or plot sparks in an auto-saving scratchpad inside Studio Settings and append them straight into any work.',
+      'Shiori Anime Girl Voice & Two-Way Voice Chat',
+      'Shiori now talks back in a bright, mood-reactive anime girl voice with live replay/mute controls, a voice mic button on Android, dynamic studio greetings, and a Roleplay Scene mode.',
     ),
     (
-      'Shareable HD Quote Cards',
-      'Turn your favorite novel lines or poem stanzas into styled 3x-HD PNG cards (Obsidian Gold, Warm Parchment, Midnight Velvet, Sakura Study) stamped with your title and pen name.',
+      'More Human Book Narrator Voice',
+      'Upgraded the Book Reader voice engine to auto-select HD neural device voices, breathe naturally between sentences, strip symbols/emojis, and use realistic audiobook prosody.',
     ),
     (
       '12-Week Writing Activity Heatmap',

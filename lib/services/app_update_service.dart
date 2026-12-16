@@ -21,8 +21,8 @@ class AppUpdateInfo {
 
 /// Zero-dependency GitHub Releases In-App Update Checker & First-Launch "What's New" sheet.
 class AppUpdateService {
-  static const String currentVersion = '1.1.7';
-  static const int currentBuildNumber = 79;
+  static const String currentVersion = '1.2.0';
+  static const int currentBuildNumber = 80;
   static const String githubOwner = 'Kung-Fu-Panda-Kanha';
   static const String githubRepo = 'WritersCraft';
 
@@ -30,8 +30,8 @@ class AppUpdateService {
 
   static const List<(String, String)> whatsNewHighlights = [
     (
-      'Shiori Anime Girl Voice & Two-Way Voice Chat',
-      'Shiori now talks back in a bright, mood-reactive anime girl voice with live replay/mute controls, a voice mic button on Android, dynamic studio greetings, and a Roleplay Scene mode.',
+      'Studio Neural Voices for Shiori & Full-Cast Reader',
+      'Writer\'s Craft now uses Google\'s studio-grade neural voices (Leda for Shiori, Charon for Narrator, plus Aoede, Puck, Orus, Kore, Zephyr, and Fenrir for characters) with lookahead audio streaming and automatic offline fallback.',
     ),
     (
       'More Human Book Narrator Voice',

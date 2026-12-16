@@ -176,10 +176,10 @@ class _BookReaderViewState extends State<BookReaderView> {
     int pageIdx,
   ) async {
     HapticFeedback.selectionClick();
-    if (Platform.isLinux) {
+    if (Platform.isLinux && widget.appState.prefs.geminiApiKey.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Live Voice Read is available on Android and Windows.'),
+          content: Text('Add a free Gemini API key in Studio Settings to use Studio Voices on Linux.'),
         ),
       );
       return;

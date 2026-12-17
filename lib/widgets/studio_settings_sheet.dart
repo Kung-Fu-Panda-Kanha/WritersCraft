@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../services/app_update_service.dart';
+import '../services/kokoro_voice_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'about_creator_sheet.dart';
@@ -516,13 +517,203 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             const Divider(height: 1, indent: 52),
                             _SettingsSwitchRow(
                               icon: Icons.record_voice_over_outlined,
-                              title: 'Shiori Anime Voice',
-                              subtitle:
-                                  'Shiori speaks replies aloud in a bright, expressive voice',
+                              title: 'Shiori Voice Replies',
+                              subtitle: prefs.shioriVoiceEngine == 'google'
+                                  ? 'Google TTS (Leda · Japanese-teen anime style)'
+                                  : prefs.shioriVoiceEngine == 'kokoro'
+                                      ? 'Kokoro Offline (${KokoroVoiceService.speakerLabelForSid(prefs.shioriKokoroSid)})'
+                                      : 'Device built-in TTS',
                               value: prefs.shioriVoiceEnabled,
                               onChanged: (v) {
                                 appState.updatePreferences(shioriVoiceEnabled: v);
                                 if (!v) appState.tts.stopShioriVoice();
+                              },
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final opt in const [
+                                        ('google', 'Google (Leda)'),
+                                        ('kokoro', 'Kokoro Offline'),
+                                        ('device', 'Device'),
+                                      ])
+                                        ChoiceChip(
+                                          label: Text(opt.$2, style: const TextStyle(fontSize: 12)),
+                                          selected: prefs.shioriVoiceEngine == opt.$1,
+                                          onSelected: (_) => appState.updatePreferences(
+                                            shioriVoiceEngine: opt.$1,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                    ],
+                                  ),
+                                  if (prefs.shioriVoiceEngine == 'kokoro') ...[
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final preset in KokoroVoiceService.shioriPresets)
+                                          ChoiceChip(
+                                            label: Text(preset.label, style: const TextStyle(fontSize: 11.5)),
+                                            selected: prefs.shioriKokoroSid == preset.sid,
+                                            onSelected: (_) => appState.updatePreferences(
+                                              shioriKokoroSid: preset.sid,
+                                            ),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            _SettingsNavRow(
+                              icon: Icons.graphic_eq_rounded,
+                              title: 'Test Shiori Voice',
+                              subtitle: prefs.shioriVoiceEngine == 'google'
+                                  ? 'Audition Google TTS (Leda) & verify playback'
+                                  : prefs.shioriVoiceEngine == 'kokoro'
+                                      ? 'Audition Kokoro Offline voice'
+                                      : 'Audition built-in device voice',
+                              trailingBadge: 'TEST',
+                              trailingBadgeColor: cs.primary,
+                              onTap: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Testing Shiori voice...'),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                                final result = await appState.tts.testShioriVoice(
+                                  apiKey: prefs.geminiApiKey,
+                                  shioriEngine: prefs.shioriVoiceEngine,
+                                  shioriKokoroSid: prefs.shioriKokoroSid,
+                                );
+                                messenger.hideCurrentSnackBar();
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(result),
+                                    duration: const Duration(seconds: 5),
+                                  ),
+                                );
+                              },
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            ValueListenableBuilder<KokoroPackState>(
+                              valueListenable: appState.tts.kokoro.packState,
+                              builder: (ctx, kState, _) {
+                                return Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            kState.isInstalled
+                                                ? Icons.verified_rounded
+                                                : Icons.download_for_offline_outlined,
+                                            size: 20,
+                                            color: kState.isInstalled
+                                                ? const Color(0xFF10B981)
+                                                : cs.primary,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                const Text(
+                                                  'Kokoro Offline Voice Pack',
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  kState.statusText,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: cs.onSurface.withOpacity(0.65),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (kState.isBusy)
+                                            TextButton(
+                                              onPressed: () => appState.tts.kokoro.cancelDownload(),
+                                              child: const Text('Cancel'),
+                                            )
+                                          else if (kState.isInstalled)
+                                            TextButton(
+                                              onPressed: () => appState.tts.kokoro.deletePack(),
+                                              child: Text(
+                                                'Delete',
+                                                style: TextStyle(color: cs.error),
+                                              ),
+                                            )
+                                          else
+                                            FilledButton.tonal(
+                                              onPressed: () =>
+                                                  appState.tts.kokoro.downloadAndInstallPack(),
+                                              child: const Text('Download'),
+                                            ),
+                                        ],
+                                      ),
+                                      if (kState.isBusy) ...[
+                                        const SizedBox(height: 8),
+                                        LinearProgressIndicator(
+                                          value: kState.isExtracting ? null : kState.progress,
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                      ],
+                                      if (kState.error != null) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          kState.error!,
+                                          style: TextStyle(fontSize: 11.5, color: cs.error),
+                                        ),
+                                      ],
+                                      if (kState.isInstalled) ...[
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Text(
+                                              'Book Narrator:',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: cs.onSurface.withOpacity(0.7),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            for (final np in KokoroVoiceService.narratorPresets) ...[
+                                              ChoiceChip(
+                                                label: Text(np.label, style: const TextStyle(fontSize: 11.5)),
+                                                selected: prefs.narratorKokoroSid == np.sid,
+                                                onSelected: (_) => appState.updatePreferences(
+                                                  narratorKokoroSid: np.sid,
+                                                ),
+                                                visualDensity: VisualDensity.compact,
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
                               },
                             ),
                             const Divider(height: 1, indent: 52),

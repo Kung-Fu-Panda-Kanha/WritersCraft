@@ -21,8 +21,8 @@ class AppUpdateInfo {
 
 /// Zero-dependency GitHub Releases In-App Update Checker & First-Launch "What's New" sheet.
 class AppUpdateService {
-  static const String currentVersion = '1.2.0';
-  static const int currentBuildNumber = 80;
+  static const String currentVersion = '1.3.1';
+  static const int currentBuildNumber = 84;
   static const String githubOwner = 'Kung-Fu-Panda-Kanha';
   static const String githubRepo = 'WritersCraft';
 

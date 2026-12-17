@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -79,6 +80,9 @@ class _BookReaderViewState extends State<BookReaderView> {
     final nid = widget.appState.activeNovel?.id;
     _pageIndex = nid != null ? (_savedPageByNovel[nid] ?? 0) : 0;
     _pageController = PageController(initialPage: _pageIndex);
+    // Pre-warm Kokoro offline worker Isolate in the background so tapping Play
+    // starts with zero ONNX model-load latency.
+    unawaited(widget.appState.tts.kokoro.warmUp());
   }
 
   @override
@@ -145,6 +149,7 @@ class _BookReaderViewState extends State<BookReaderView> {
       node: entry.node,
       preferredModel: widget.appState.prefs.preferredAiModel,
       languageCode: _ttsLang == 'auto' ? null : _ttsLang,
+      narratorKokoroSid: widget.appState.prefs.narratorKokoroSid,
       onPageFinished: () {
         if (!mounted || !_liveReadActive) return;
         if (_autoTurnPages && pageIdx + 1 < entries.length) {
@@ -176,10 +181,10 @@ class _BookReaderViewState extends State<BookReaderView> {
     int pageIdx,
   ) async {
     HapticFeedback.selectionClick();
-    if (Platform.isLinux && widget.appState.prefs.geminiApiKey.trim().isEmpty) {
+    if (Platform.isLinux && !widget.appState.tts.kokoro.isInstalled) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Add a free Gemini API key in Studio Settings to use Studio Voices on Linux.'),
+          content: Text('Download the Kokoro Offline Voice Pack in Studio Settings to use Voice Read on Linux.'),
         ),
       );
       return;

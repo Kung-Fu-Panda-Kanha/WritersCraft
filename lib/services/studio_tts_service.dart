@@ -8,6 +8,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/novel_models.dart';
 import 'craft_ai_service.dart';
+import 'kokoro_voice_service.dart';
 
 /// Human-calibrated audiobook prosody presets (realistic pitch & breath pacing,
 /// avoiding robotic or cartoonish swings).
@@ -68,69 +69,10 @@ enum TtsEmotion {
     this.colorHex,
   );
 
-  String get studioStyle {
-    switch (this) {
-      case TtsEmotion.neutral:
-        return 'calm, natural, steady audiobook delivery';
-      case TtsEmotion.warm:
-        return 'warm, inviting, gentle storytelling voice';
-      case TtsEmotion.tender:
-        return 'soft, tender, deeply caring tone';
-      case TtsEmotion.affectionate:
-        return 'affectionate, fond, smiling warmth';
-      case TtsEmotion.nostalgic:
-        return 'wistful, reflective, bittersweet nostalgia';
-      case TtsEmotion.hopeful:
-        return 'bright, uplifting, quietly hopeful tone';
-      case TtsEmotion.relieved:
-        return 'exhaling with genuine relief, peaceful and relaxed';
-      case TtsEmotion.joyful:
-        return 'joyful, radiant, lightly smiling energy';
-      case TtsEmotion.excited:
-        return 'lively, enthusiastic, thrilled pacing';
-      case TtsEmotion.amused:
-        return 'playfully amused, warm subtle chuckle in the voice';
-      case TtsEmotion.proud:
-        return 'confident, dignified, quietly triumphant';
-      case TtsEmotion.awed:
-        return 'hushed wonder, breathless awe and reverence';
-      case TtsEmotion.tense:
-        return 'taut, suspenseful, guarded and alert';
-      case TtsEmotion.anxious:
-        return 'uneasy, nervous, slightly quickened breath';
-      case TtsEmotion.fearful:
-        return 'trembling, frightened, fragile apprehension';
-      case TtsEmotion.panicked:
-        return 'urgent, frantic, breathless panic';
-      case TtsEmotion.mysterious:
-        return 'low, atmospheric, shadowy and intriguing';
-      case TtsEmotion.whisper:
-        return 'soft, intimate, hushed whisper';
-      case TtsEmotion.sad:
-        return 'melancholic, quiet ache, gentle sorrow';
-      case TtsEmotion.grieving:
-        return 'deeply grieving, slow, heavy heartbreak';
-      case TtsEmotion.lonely:
-        return 'hollow, quiet, distant loneliness';
-      case TtsEmotion.vulnerable:
-        return 'exposed, fragile, hesitant sincerity';
-      case TtsEmotion.ashamed:
-        return 'quietly regretful, remorseful, lowered gaze';
-      case TtsEmotion.angry:
-        return 'sharp, fierce, controlled anger';
-      case TtsEmotion.furious:
-        return 'intense, blazing, high-stakes fury';
-      case TtsEmotion.sarcastic:
-        return 'dry, sharp, subtly ironic sarcasm';
-      case TtsEmotion.disgusted:
-        return 'cold, clipped, unmistakable contempt';
-      case TtsEmotion.determined:
-        return 'resolute, firm, unwavering determination';
-      case TtsEmotion.urgent:
-        return 'pressed for time, crisp, urgent momentum';
-      case TtsEmotion.confused:
-        return 'hesitant, questioning, genuinely puzzled';
-    }
+  /// Subtle Kokoro speed multiplier derived from emotion pacing.
+  double get kokoroSpeedFactor {
+    // neutral rate is 0.47 -> 1.00x; urgent 0.55 -> 1.11x; grieving 0.37 -> 0.88x
+    return (1.0 + (rate - 0.47) * 1.25).clamp(0.84, 1.16);
   }
 
   static TtsEmotion fromTag(String raw) {
@@ -217,7 +159,7 @@ class CharacterVoiceProfile {
   final CharacterGender gender;
   final CharacterAgeGroup ageGroup;
   final DeviceVoiceOption? voice;
-  final String studioVoiceName;
+  final int kokoroSid;
   final double basePitch;
   final double rateDelta;
 
@@ -226,7 +168,7 @@ class CharacterVoiceProfile {
     required this.gender,
     required this.ageGroup,
     required this.voice,
-    this.studioVoiceName = 'Charon',
+    this.kokoroSid = 26,
     required this.basePitch,
     required this.rateDelta,
   });
@@ -275,7 +217,7 @@ class TtsPlaybackState {
   final bool aiMultiVoiceEnabled;
   final bool isLiveContextMode;
   final bool isAnalyzingNext;
-  final bool isStudioNeuralVoice;
+  final bool isKokoroVoice;
   final int currentIndex;
   final int totalSegments;
   final String currentSpeaker;
@@ -290,7 +232,7 @@ class TtsPlaybackState {
     this.aiMultiVoiceEnabled = true,
     this.isLiveContextMode = false,
     this.isAnalyzingNext = false,
-    this.isStudioNeuralVoice = false,
+    this.isKokoroVoice = false,
     this.currentIndex = 0,
     this.totalSegments = 0,
     this.currentSpeaker = 'Narrator',
@@ -301,18 +243,18 @@ class TtsPlaybackState {
   });
 }
 
-/// Expressive Studio Neural Voice Engine & Offline Book Narrator for Writer's Craft.
-/// Uses Google's Gemini 3.8 Studio Neural TTS voices (Charon, Leda, Aoede, Puck, Orus,
-/// Kore, Zephyr, Fenrir) with lookahead audio prefetching whenever a Gemini API key is
-/// configured, and automatically falls back to HD on-device flutter_tts when offline.
+/// Hybrid Studio Voice Engine for Writer's Craft:
+/// - **Shiori**: Google Studio Neural TTS (`Leda`, Japanese-teen anime style) by default,
+///   switchable by the user to Kokoro Offline (`jf_nezumi` / `jf_alpha` / etc.) or Device TTS.
+/// - **Book Reader & Passages**: Offline Kokoro-82M neural cast (downloaded internally on
+///   demand, 53 voices, zero API limits) with automatic on-device `flutter_tts` fallback.
 class StudioTtsService {
-  static const String _studioTtsModel = 'gemini-3.8-flash-lite-tts';
-  static const String _fallbackTtsModel = 'gemini-2.5-flash-preview-tts';
-  static const String _shioriStudioVoice = 'Leda';
-  static const String _narratorStudioVoice = 'Charon';
+  static const String _shioriGoogleVoice = 'Leda';
 
   final FlutterTts _tts = FlutterTts();
   final AudioPlayer _studioPlayer = AudioPlayer();
+  final KokoroVoiceService kokoro = KokoroVoiceService();
+
   final ValueNotifier<TtsPlaybackState> stateNotifier =
       ValueNotifier<TtsPlaybackState>(const TtsPlaybackState());
   final ValueNotifier<bool> shioriSpeakingNotifier = ValueNotifier<bool>(false);
@@ -324,15 +266,24 @@ class StudioTtsService {
   final List<String> _tempAudioFiles = [];
   Map<String, CharacterVoiceProfile> get activeCast =>
       Map.unmodifiable(_characterProfiles);
+
   int _sessionToken = 0;
   int _tempFileCounter = 0;
   double _baseRateOffset = 0.0;
+  int _narratorKokoroSid = 26; // bm_george
   String? _pinnedNarratorVoice;
   String? _preferredLanguage;
   String? _activeBookId;
+  final Map<int, List<TtsVoiceSegment>> _pageAnalysisCache = {};
+  int _preferredGoogleRoute = 0;
+  DateTime? _googleCooldownUntil;
+  String? lastStudioDiagnostic;
+
   Completer<void>? _utteranceCompleter;
   Completer<void>? _studioCompleter;
   StreamSubscription<void>? _studioCompleteSub;
+  StreamSubscription<PlayerState>? _studioStateSub;
+  bool _studioEverStartedPlaying = false;
 
   List<DeviceVoiceOption> get availableVoices => _voices;
   String? get pinnedNarratorVoice => _pinnedNarratorVoice;
@@ -358,86 +309,151 @@ class StudioTtsService {
     _tts.setCompletionHandler(_completeUtterance);
     _tts.setCancelHandler(_completeUtterance);
     _tts.setErrorHandler((_) => _completeUtterance());
+
+    _studioPlayer.setReleaseMode(ReleaseMode.stop);
     _studioCompleteSub = _studioPlayer.onPlayerComplete.listen((_) {
       _completeStudioPlayback();
     });
+    _studioStateSub = _studioPlayer.onPlayerStateChanged.listen((st) {
+      if (st == PlayerState.playing) {
+        _studioEverStartedPlaying = true;
+      } else if (_studioEverStartedPlaying &&
+          (st == PlayerState.stopped || st == PlayerState.completed)) {
+        _completeStudioPlayback();
+      }
+    });
+    unawaited(kokoro.refreshStatus());
+  }
+
+  void setNarratorKokoroSid(int sid) {
+    _narratorKokoroSid = sid;
+    if (_characterProfiles.containsKey('narrator')) {
+      final old = _characterProfiles['narrator']!;
+      _characterProfiles['narrator'] = CharacterVoiceProfile(
+        speaker: old.speaker,
+        gender: old.gender,
+        ageGroup: old.ageGroup,
+        voice: old.voice,
+        kokoroSid: sid,
+        basePitch: old.basePitch,
+        rateDelta: old.rateDelta,
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------
-  // Gemini 3.8 Studio Neural Voice Engine (matches preview voices 1:1)
+  // Kokoro-82M Offline Neural Synthesis (Used for Book Reader, Cast & optional Shiori)
   // ---------------------------------------------------------------------------
 
-  static String _pickStudioVoiceForCharacter({
+  static int _pickKokoroSidForCharacter({
     required CharacterGender gender,
     required CharacterAgeGroup ageGroup,
     required int castIndex,
   }) {
     if (ageGroup == CharacterAgeGroup.child) {
-      const pool = ['Leda', 'Zephyr'];
+      const pool = [10, 39]; // af_sky, jf_nezumi
       return pool[castIndex % pool.length];
     }
     if (gender == CharacterGender.female) {
       if (ageGroup == CharacterAgeGroup.young) {
-        const pool = ['Aoede', 'Zephyr', 'Leda'];
+        const pool = [1, 2, 3]; // af_aoede, af_bella, af_heart
         return pool[castIndex % pool.length];
       }
-      const pool = ['Kore', 'Aoede'];
+      const pool = [21, 5, 22]; // bf_emma, af_kore, bf_isabella
       return pool[castIndex % pool.length];
     }
     if (gender == CharacterGender.male) {
       if (ageGroup == CharacterAgeGroup.elder) {
-        const pool = ['Orus', 'Charon'];
+        const pool = [17, 27]; // am_onyx, bm_lewis
         return pool[castIndex % pool.length];
       }
       if (ageGroup == CharacterAgeGroup.young) {
-        const pool = ['Puck', 'Fenrir'];
+        const pool = [18, 15]; // am_puck, am_liam
         return pool[castIndex % pool.length];
       }
-      const pool = ['Fenrir', 'Puck', 'Orus'];
+      const pool = [14, 16, 11]; // am_fenrir, am_michael, am_adam
       return pool[castIndex % pool.length];
     }
-    const neutralPool = ['Zephyr', 'Puck', 'Aoede', 'Kore'];
+    const neutralPool = [3, 18, 1, 21];
     return neutralPool[castIndex % neutralPool.length];
   }
 
+  Future<String?> _synthesizeKokoroWav({
+    required String text,
+    required int sid,
+    double speed = 1.0,
+  }) async {
+    if (!kokoro.isInstalled) return null;
+    final cleanText = _sanitizeForSpeech(text);
+    if (cleanText.isEmpty) return null;
+    try {
+      final dir = await getTemporaryDirectory();
+      final wavPath =
+          '${dir.path}/wc_kokoro_${DateTime.now().millisecondsSinceEpoch}_${++_tempFileCounter}.wav';
+      final ok = await kokoro.synthesizeToWav(
+        text: cleanText,
+        sid: sid,
+        wavPath: wavPath,
+        speed: speed,
+      );
+      if (ok && await File(wavPath).exists()) {
+        _tempAudioFiles.add(wavPath);
+        return wavPath;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Google Studio Neural TTS (Used exclusively for Shiori by default)
+  // ---------------------------------------------------------------------------
+
+  bool _canUseGoogleTts(String apiKey) {
+    if (apiKey.trim().isEmpty) return false;
+    final cd = _googleCooldownUntil;
+    if (cd != null && DateTime.now().isBefore(cd)) return false;
+    return true;
+  }
+
   static String _shioriStyleForMood(String moodTag) {
+    const persona =
+        'youthful Japanese teenage anime girl speaking English with a light, charming Japanese accent';
     final m = moodTag.toLowerCase();
     if (m.contains('excited') || m.contains('surprised') || m.contains('inspired')) {
-      return 'bright, lively, sparkling young anime companion voice, genuinely excited';
+      return '$persona, bright, lively, sparkling and genuinely excited';
     }
     if (m.contains('happy') || m.contains('playful') || m.contains('amused') || m.contains('joy')) {
-      return 'warm, cheerful, lightly playful young anime girl voice';
+      return '$persona, warm, cheerful, and lightly playful';
     }
     if (m.contains('teas') || m.contains('sarcas') || m.contains('witty')) {
-      return 'witty, gently teasing, smiling young female companion voice';
+      return '$persona, witty, gently teasing, smiling tone';
     }
     if (m.contains('candid') || m.contains('honest') || m.contains('skeptic') || m.contains('analy')) {
-      return 'clear, candid, thoughtful literary editor voice—warm yet direct and honest';
+      return '$persona, clear, candid, thoughtful literary editor—warm yet direct and honest';
     }
     if (m.contains('proud') || m.contains('determin') || m.contains('fierce')) {
-      return 'encouraging, confident, spirited young female voice';
+      return '$persona, encouraging, confident, and spirited';
     }
     if (m.contains('shy') || m.contains('fluster') || m.contains('bashful')) {
-      return 'soft, gently flustered, shy anime girl tone';
+      return '$persona, soft, gently flustered, and shy';
     }
     if (m.contains('empath') || m.contains('comfort') || m.contains('tender') || m.contains('warm') || m.contains('reliev')) {
-      return 'gentle, soothing, heartfelt young female voice';
+      return '$persona, gentle, soothing, and heartfelt';
     }
     if (m.contains('melanchol') || m.contains('sad') || m.contains('nostalg') || m.contains('concern')) {
-      return 'soft, reflective, quietly empathetic young female voice';
+      return '$persona, soft, reflective, and quietly empathetic';
     }
     if (m.contains('awe') || m.contains('wonder') || m.contains('whisper')) {
-      return 'hushed, enchanted, softly amazed young female voice';
+      return '$persona, hushed, enchanted, softly amazed whisper';
     }
-    return 'warm, expressive, natural young anime companion voice';
+    return '$persona, warm, expressive, and natural';
   }
 
   static Uint8List _wrapPcm24kMonoToWav(Uint8List pcmBytes) {
-    // If the bytes already contain a valid RIFF/WAVE header, return as-is.
     if (pcmBytes.length >= 12 &&
-        pcmBytes[0] == 0x52 && // R
-        pcmBytes[1] == 0x49 && // I
-        pcmBytes[2] == 0x46 && // F
+        pcmBytes[0] == 0x52 &&
+        pcmBytes[1] == 0x49 &&
+        pcmBytes[2] == 0x46 &&
         pcmBytes[3] == 0x46) {
       return pcmBytes;
     }
@@ -450,30 +466,26 @@ class StudioTtsService {
     final fileSize = 36 + dataSize;
 
     final header = ByteData(44);
-    // 'RIFF'
     header.setUint8(0, 0x52);
     header.setUint8(1, 0x49);
     header.setUint8(2, 0x46);
     header.setUint8(3, 0x46);
     header.setUint32(4, fileSize, Endian.little);
-    // 'WAVE'
     header.setUint8(8, 0x57);
     header.setUint8(9, 0x41);
     header.setUint8(10, 0x56);
     header.setUint8(11, 0x45);
-    // 'fmt '
     header.setUint8(12, 0x66);
     header.setUint8(13, 0x6D);
     header.setUint8(14, 0x74);
     header.setUint8(15, 0x20);
     header.setUint32(16, 16, Endian.little);
-    header.setUint16(20, 1, Endian.little); // PCM
+    header.setUint16(20, 1, Endian.little);
     header.setUint16(22, channels, Endian.little);
     header.setUint32(24, sampleRate, Endian.little);
     header.setUint32(28, byteRate, Endian.little);
     header.setUint16(32, blockAlign, Endian.little);
     header.setUint16(34, bitsPerSample, Endian.little);
-    // 'data'
     header.setUint8(36, 0x64);
     header.setUint8(37, 0x61);
     header.setUint8(38, 0x74);
@@ -489,9 +501,12 @@ class StudioTtsService {
   static String? _extractBase64AudioFromInteractions(dynamic decoded) {
     if (decoded is! Map) return null;
     final outAudio = decoded['output_audio'];
-    if (outAudio is Map && outAudio['data'] is String && (outAudio['data'] as String).isNotEmpty) {
+    if (outAudio is Map &&
+        outAudio['data'] is String &&
+        (outAudio['data'] as String).isNotEmpty) {
       return outAudio['data'] as String;
     }
+    String? lastFound;
     final outputs = decoded['outputs'];
     if (outputs is List) {
       for (final item in outputs) {
@@ -499,10 +514,12 @@ class StudioTtsService {
             item['type'] == 'audio' &&
             item['data'] is String &&
             (item['data'] as String).isNotEmpty) {
-          return item['data'] as String;
+          lastFound = item['data'] as String;
         }
       }
     }
+    if (lastFound != null) return lastFound;
+
     final steps = decoded['steps'];
     if (steps is List) {
       for (final step in steps) {
@@ -514,21 +531,22 @@ class StudioTtsService {
                 item['type'] == 'audio' &&
                 item['data'] is String &&
                 (item['data'] as String).isNotEmpty) {
-              return item['data'] as String;
+              lastFound = item['data'] as String;
             }
           }
         }
       }
     }
-    return null;
+    return lastFound;
   }
 
   Future<String?> _writeTempWav(Uint8List rawAudioBytes) async {
+    if (rawAudioBytes.length < 100) return null;
     try {
       final wavBytes = _wrapPcm24kMonoToWav(rawAudioBytes);
       final dir = await getTemporaryDirectory();
       final path =
-          '${dir.path}/wc_studio_tts_${DateTime.now().millisecondsSinceEpoch}_${++_tempFileCounter}.wav';
+          '${dir.path}/wc_google_tts_${DateTime.now().millisecondsSinceEpoch}_${++_tempFileCounter}.wav';
       final file = File(path);
       await file.writeAsBytes(wavBytes, flush: true);
       _tempAudioFiles.add(path);
@@ -562,118 +580,183 @@ class StudioTtsService {
     }
   }
 
-  /// Synthesizes studio-grade neural speech via Gemini 3.8 Flash-Lite TTS
-  /// (with automatic generateContent fallback) and returns the local WAV path.
-  Future<String?> _synthesizeStudioWav({
-    required String apiKey,
-    required String text,
+  Future<String?> _tryInteractionsTts({
+    required HttpClient client,
+    required String key,
+    required String model,
+    required String cleanText,
     required String voiceName,
     required String styleDirection,
   }) async {
-    final key = apiKey.trim();
-    final cleanText = _sanitizeForSpeech(text);
-    if (key.isEmpty || cleanText.isEmpty) return null;
-
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    try {
-      // 1. Primary: Gemini 3.8 Flash-Lite TTS via Interactions API
-      final interactionsUri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/interactions',
-      );
-      final req = await client.postUrl(interactionsUri);
-      req.headers.set('Content-Type', 'application/json; charset=utf-8');
-      req.headers.set('x-goog-api-key', key);
-      req.add(utf8.encode(jsonEncode({
-        'model': _studioTtsModel,
-        'input': [
-          {
-            'type': 'user_input',
-            'content': [
-              {
-                'type': 'text',
-                'text': cleanText,
-                'annotations': [
-                  {
-                    'type': 'speech_metadata',
-                    'style': styleDirection,
-                  }
-                ],
-              }
-            ],
-          }
-        ],
-        'response_format': {'type': 'audio'},
-        'generation_config': {
-          'speech_config': [
-            {'voice': voiceName}
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/interactions',
+    );
+    final req = await client.postUrl(uri);
+    req.headers.set('Content-Type', 'application/json; charset=utf-8');
+    req.headers.set('x-goog-api-key', key);
+    req.add(utf8.encode(jsonEncode({
+      'model': model,
+      'input': [
+        {
+          'type': 'user_input',
+          'content': [
+            {
+              'type': 'text',
+              'text': cleanText,
+              'annotations': [
+                {
+                  'type': 'speech_metadata',
+                  'style': styleDirection,
+                }
+              ],
+            }
           ],
-        },
-      })));
-
-      final resp = await req.close().timeout(const Duration(seconds: 22));
-      final body = await utf8.decoder.bind(resp).join();
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final decoded = jsonDecode(body);
-        final b64 = _extractBase64AudioFromInteractions(decoded);
-        if (b64 != null && b64.isNotEmpty) {
-          final bytes = base64Decode(b64);
-          return await _writeTempWav(bytes);
         }
-      }
-
-      // 2. Fallback: generateContent TTS endpoint
-      final fallbackUri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/$_fallbackTtsModel:generateContent?key=${Uri.encodeQueryComponent(key)}',
-      );
-      final fbReq = await client.postUrl(fallbackUri);
-      fbReq.headers.set('Content-Type', 'application/json; charset=utf-8');
-      fbReq.add(utf8.encode(jsonEncode({
-        'contents': [
-          {
-            'parts': [
-              {'text': 'Speak in a $styleDirection style: $cleanText'}
-            ]
-          }
+      ],
+      'response_format': {'type': 'audio'},
+      'generation_config': {
+        'speech_config': [
+          {'voice': voiceName}
         ],
-        'generationConfig': {
-          'responseModalities': ['AUDIO'],
-          'speechConfig': {
-            'voiceConfig': {
-              'prebuiltVoiceConfig': {'voiceName': voiceName}
-            }
-          }
-        }
-      })));
-
-      final fbResp = await fbReq.close().timeout(const Duration(seconds: 22));
-      final fbBody = await utf8.decoder.bind(fbResp).join();
-      if (fbResp.statusCode >= 200 && fbResp.statusCode < 300) {
-        final decoded = jsonDecode(fbBody);
-        final candidates = decoded['candidates'];
-        if (candidates is List && candidates.isNotEmpty) {
-          final parts = candidates[0]['content']?['parts'];
-          if (parts is List) {
-            for (final part in parts) {
-              final inline = part is Map ? part['inlineData'] : null;
-              if (inline is Map &&
-                  inline['data'] is String &&
-                  (inline['data'] as String).isNotEmpty) {
-                final bytes = base64Decode(inline['data'] as String);
-                return await _writeTempWav(bytes);
-              }
-            }
-          }
-        }
+      },
+    })));
+    final resp = await req.close().timeout(const Duration(seconds: 12));
+    final body = await utf8.decoder.bind(resp).join();
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      final decoded = jsonDecode(body);
+      final b64 = _extractBase64AudioFromInteractions(decoded);
+      if (b64 != null && b64.isNotEmpty) {
+        final bytes = base64Decode(b64);
+        return await _writeTempWav(bytes);
       }
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: true);
+    } else {
+      lastStudioDiagnostic = '$model HTTP ${resp.statusCode}';
     }
     return null;
   }
 
-  Future<bool> _playStudioWavFile({
+  Future<String?> _tryGenerateContentTts({
+    required HttpClient client,
+    required String key,
+    required String model,
+    required String cleanText,
+    required String voiceName,
+    required String styleDirection,
+  }) async {
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${Uri.encodeQueryComponent(key)}',
+    );
+    final req = await client.postUrl(uri);
+    req.headers.set('Content-Type', 'application/json; charset=utf-8');
+    req.add(utf8.encode(jsonEncode({
+      'contents': [
+        {
+          'parts': [
+            {'text': 'Speak in a $styleDirection style: $cleanText'}
+          ]
+        }
+      ],
+      'generationConfig': {
+        'responseModalities': ['AUDIO'],
+        'speechConfig': {
+          'voiceConfig': {
+            'prebuiltVoiceConfig': {'voiceName': voiceName}
+          }
+        }
+      }
+    })));
+    final resp = await req.close().timeout(const Duration(seconds: 12));
+    final body = await utf8.decoder.bind(resp).join();
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      final decoded = jsonDecode(body);
+      final candidates = decoded['candidates'];
+      if (candidates is List && candidates.isNotEmpty) {
+        final parts = candidates[0]['content']?['parts'];
+        if (parts is List) {
+          for (final part in parts) {
+            final inline = part is Map ? part['inlineData'] : null;
+            if (inline is Map &&
+                inline['data'] is String &&
+                (inline['data'] as String).isNotEmpty) {
+              final bytes = base64Decode(inline['data'] as String);
+              return await _writeTempWav(bytes);
+            }
+          }
+        }
+      }
+    } else {
+      lastStudioDiagnostic = '$model HTTP ${resp.statusCode}';
+    }
+    return null;
+  }
+
+  Future<String?> _synthesizeGoogleShioriWav({
+    required String apiKey,
+    required String text,
+    required String styleDirection,
+  }) async {
+    if (!_canUseGoogleTts(apiKey)) return null;
+    final key = apiKey.trim();
+    final cleanText = _sanitizeForSpeech(text);
+    if (key.isEmpty || cleanText.isEmpty) return null;
+
+    final routes = <int>[
+      _preferredGoogleRoute,
+      for (final r in [0, 1, 2])
+        if (r != _preferredGoogleRoute) r,
+    ];
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      for (final route in routes) {
+        try {
+          String? wav;
+          if (route == 0) {
+            wav = await _tryInteractionsTts(
+              client: client,
+              key: key,
+              model: 'gemini-3.8-flash-lite-tts',
+              cleanText: cleanText,
+              voiceName: _shioriGoogleVoice,
+              styleDirection: styleDirection,
+            );
+          } else if (route == 1) {
+            wav = await _tryInteractionsTts(
+              client: client,
+              key: key,
+              model: 'gemini-3.8-flash-tts',
+              cleanText: cleanText,
+              voiceName: _shioriGoogleVoice,
+              styleDirection: styleDirection,
+            );
+          } else {
+            wav = await _tryGenerateContentTts(
+              client: client,
+              key: key,
+              model: 'gemini-2.5-flash-preview-tts',
+              cleanText: cleanText,
+              voiceName: _shioriGoogleVoice,
+              styleDirection: styleDirection,
+            );
+          }
+          if (wav != null) {
+            _preferredGoogleRoute = route;
+            _googleCooldownUntil = null;
+            lastStudioDiagnostic = null;
+            return wav;
+          }
+        } catch (e) {
+          lastStudioDiagnostic = e.toString();
+        }
+      }
+      _googleCooldownUntil = DateTime.now().add(const Duration(seconds: 45));
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<bool> _playWavFile({
     required String wavPath,
     required int token,
     double volume = 1.0,
@@ -683,20 +766,55 @@ class StudioTtsService {
       await _deleteTempFile(wavPath);
       return false;
     }
+
+    int wavSize = 0;
+    try {
+      wavSize = await File(wavPath).length();
+    } catch (_) {}
+    if (wavSize <= 44) {
+      await _deleteTempFile(wavPath);
+      return false;
+    }
+    final estSeconds = ((wavSize - 44) / 48000.0).ceil();
+    final safeTimeoutSec = (estSeconds + 5).clamp(6, 75);
+
     final completer = Completer<void>();
     _studioCompleter = completer;
+    _studioEverStartedPlaying = false;
     try {
+      await _studioPlayer.stop();
+      await _studioPlayer.setReleaseMode(ReleaseMode.stop);
       await _studioPlayer.setVolume(volume.clamp(0.5, 1.0));
-      try {
-        await _studioPlayer.setPlaybackRate(playbackRate.clamp(0.75, 1.35));
-      } catch (_) {}
-      await _studioPlayer.play(DeviceFileSource(wavPath));
+      await _studioPlayer.play(DeviceFileSource(wavPath, mimeType: 'audio/wav'));
+
+      final clampedRate = playbackRate.clamp(0.75, 1.35);
+      if ((clampedRate - 1.0).abs() > 0.04) {
+        try {
+          await _studioPlayer.setPlaybackRate(clampedRate);
+        } catch (_) {}
+      }
+
+      await Future.delayed(const Duration(milliseconds: 350));
+      if (token != _sessionToken) return false;
+      if (!completer.isCompleted &&
+          !_studioEverStartedPlaying &&
+          _studioPlayer.state != PlayerState.playing) {
+        await Future.delayed(const Duration(milliseconds: 450));
+        if (!completer.isCompleted &&
+            !_studioEverStartedPlaying &&
+            _studioPlayer.state != PlayerState.playing) {
+          _completeStudioPlayback();
+          return false;
+        }
+      }
+
       await completer.future.timeout(
-        const Duration(seconds: 95),
+        Duration(seconds: safeTimeoutSec),
         onTimeout: () => _completeStudioPlayback(),
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      lastStudioDiagnostic = 'AudioPlayer: $e';
       _completeStudioPlayback();
       return false;
     } finally {
@@ -704,8 +822,88 @@ class StudioTtsService {
     }
   }
 
+  /// Live diagnostic test for Shiori's active voice engine (Google Leda, Kokoro, or Device).
+  Future<String> testShioriVoice({
+    required String apiKey,
+    required String shioriEngine,
+    required int shioriKokoroSid,
+  }) async {
+    const sample =
+        'Hey! Welcome back to the studio. Let us make today\'s chapter unforgettable!';
+    if (shioriEngine == 'kokoro') {
+      if (!kokoro.isInstalled) {
+        return 'Download the Kokoro Offline Voice Pack below first to use Kokoro for Shiori.';
+      }
+      await speakAsShiori(
+        text: sample,
+        moodTag: 'happy',
+        shioriEngine: 'kokoro',
+        shioriKokoroSid: shioriKokoroSid,
+      );
+      return 'Played Shiori with Kokoro Offline (${KokoroVoiceService.speakerLabelForSid(shioriKokoroSid)})!';
+    }
+    if (shioriEngine == 'device') {
+      await speakAsShiori(
+        text: sample,
+        moodTag: 'happy',
+        shioriEngine: 'device',
+      );
+      return 'Played Shiori using your device\'s built-in TTS.';
+    }
+
+    // Default: Google Studio TTS (Leda)
+    final key = apiKey.trim();
+    if (key.isEmpty) {
+      await speakAsShiori(
+        text: sample,
+        moodTag: 'happy',
+        shioriEngine: kokoro.isInstalled ? 'kokoro' : 'device',
+        shioriKokoroSid: shioriKokoroSid,
+      );
+      return 'No Gemini API key set — played fallback voice. Add a free key in Craft AI Settings for Google Leda.';
+    }
+    _googleCooldownUntil = null;
+    lastStudioDiagnostic = null;
+    await stop();
+    final token = ++_sessionToken;
+    shioriSpeakingNotifier.value = true;
+    try {
+      final wavPath = await _synthesizeGoogleShioriWav(
+        apiKey: key,
+        text: sample,
+        styleDirection: _shioriStyleForMood('happy'),
+      );
+      if (wavPath != null) {
+        final ok = await _playWavFile(wavPath: wavPath, token: token);
+        if (ok) {
+          const routeNames = [
+            'gemini-3.8-flash-lite-tts',
+            'gemini-3.8-flash-tts',
+            'gemini-2.5-flash-preview-tts',
+          ];
+          final used = routeNames[_preferredGoogleRoute.clamp(0, 2)];
+          return 'Google Studio Voice (Leda) active via $used!';
+        }
+        final err = lastStudioDiagnostic ?? 'AudioPlayer did not start';
+        return 'Google audio downloaded, but playback failed ($err).';
+      }
+      final err = lastStudioDiagnostic ?? 'Unknown API error';
+      await speakAsShiori(
+        text: sample,
+        moodTag: 'happy',
+        shioriEngine: kokoro.isInstalled ? 'kokoro' : 'device',
+        shioriKokoroSid: shioriKokoroSid,
+      );
+      return 'Google TTS unavailable ($err) — played fallback voice instead.';
+    } finally {
+      if (token == _sessionToken) {
+        shioriSpeakingNotifier.value = false;
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // Device Offline Voice Discovery (Fallback when offline or no API key)
+  // Device Offline Voice Discovery (Fallback when Kokoro isn't downloaded)
   // ---------------------------------------------------------------------------
 
   static bool _looksNeuralHd(String name) {
@@ -834,7 +1032,6 @@ class StudioTtsService {
     return _voices.first;
   }
 
-  /// Strips emojis, markdown symbols, and hidden tags so speech sounds clean & human.
   static String _sanitizeForSpeech(String raw) {
     final t = raw
         .replaceAll(inlineImageTokenRegex, '')
@@ -856,7 +1053,6 @@ class StudioTtsService {
     return t;
   }
 
-  /// Splits long text into natural sentence-length breaths.
   static List<String> _splitIntoBreathChunks(String text, {int maxChars = 175}) {
     final cleaned = _sanitizeForSpeech(text);
     if (cleaned.isEmpty) return const [];
@@ -894,12 +1090,17 @@ class StudioTtsService {
     return chunks;
   }
 
-  /// Speaks a reply in Shiori's expressive Studio Neural anime girl voice (Leda)
-  /// when a Gemini API key is configured, falling back seamlessly to on-device TTS.
+  /// Speaks Shiori's reply using the user's selected Shiori voice engine:
+  /// - `'google'` (default): Google Studio Neural TTS (`Leda`, Japanese-teen anime style)
+  ///   with fallback to Kokoro (if installed) or on-device TTS.
+  /// - `'kokoro'`: Offline Kokoro-82M (`shioriKokoroSid`, default `39` = `jf_nezumi`).
+  /// - `'device'`: Built-in device TTS.
   Future<void> speakAsShiori({
     required String text,
     String moodTag = 'idle',
     String apiKey = '',
+    String shioriEngine = 'google',
+    int shioriKokoroSid = 39,
   }) async {
     final cleaned = _sanitizeForSpeech(text);
     if (cleaned.isEmpty) return;
@@ -909,53 +1110,94 @@ class StudioTtsService {
     shioriSpeakingNotifier.value = true;
 
     try {
-      // 1. Studio Neural Voice (Leda) when API key is configured
-      if (apiKey.trim().isNotEmpty) {
-        final studioChunks = _splitIntoBreathChunks(cleaned, maxChars: 340);
-        if (studioChunks.isNotEmpty) {
+      // 1. Google Studio TTS (Leda) when selected and API key available
+      if (shioriEngine == 'google' && _canUseGoogleTts(apiKey)) {
+        final googleChunks = _splitIntoBreathChunks(cleaned, maxChars: 340);
+        if (googleChunks.isNotEmpty) {
           final style = _shioriStyleForMood(moodTag);
-          Future<String?>? pendingWav = _synthesizeStudioWav(
+          Future<String?>? pendingWav = _synthesizeGoogleShioriWav(
             apiKey: apiKey,
-            text: studioChunks[0],
-            voiceName: _shioriStudioVoice,
+            text: googleChunks[0],
             styleDirection: style,
           );
-          bool playedAnyStudio = false;
-          for (int i = 0; i < studioChunks.length; i++) {
+          bool playedAny = false;
+          for (int i = 0; i < googleChunks.length; i++) {
             if (token != _sessionToken) return;
             final wavPath = await pendingWav;
             if (token != _sessionToken) {
               await _deleteTempFile(wavPath);
               return;
             }
-            if (i + 1 < studioChunks.length && wavPath != null) {
-              pendingWav = _synthesizeStudioWav(
+            if (i + 1 < googleChunks.length && wavPath != null) {
+              pendingWav = _synthesizeGoogleShioriWav(
                 apiKey: apiKey,
-                text: studioChunks[i + 1],
-                voiceName: _shioriStudioVoice,
+                text: googleChunks[i + 1],
                 styleDirection: style,
               );
             } else {
               pendingWav = null;
             }
-
             if (wavPath != null) {
-              playedAnyStudio = true;
-              await _playStudioWavFile(wavPath: wavPath, token: token);
-              if (token != _sessionToken) return;
-              if (i + 1 < studioChunks.length) {
-                await Future.delayed(const Duration(milliseconds: 90));
+              final ok = await _playWavFile(wavPath: wavPath, token: token);
+              if (ok) {
+                playedAny = true;
+                if (token != _sessionToken) return;
+                if (i + 1 < googleChunks.length) {
+                  await Future.delayed(const Duration(milliseconds: 90));
+                }
+                continue;
               }
-            } else {
-              // If studio synthesis fails on first chunk, fall back to offline TTS below
-              if (!playedAnyStudio) break;
             }
+            if (!playedAny) break;
           }
-          if (playedAnyStudio) return;
+          if (playedAny) return;
         }
       }
 
-      // 2. Offline on-device fallback
+      // 2. Kokoro Offline Neural Voice (when chosen OR as offline fallback for Google)
+      if (shioriEngine != 'device' && kokoro.isInstalled) {
+        final kChunks = _splitIntoBreathChunks(cleaned, maxChars: 240);
+        if (kChunks.isNotEmpty) {
+          Future<String?>? pendingWav = _synthesizeKokoroWav(
+            text: kChunks[0],
+            sid: shioriKokoroSid,
+            speed: 1.05,
+          );
+          bool playedAny = false;
+          for (int i = 0; i < kChunks.length; i++) {
+            if (token != _sessionToken) return;
+            final wavPath = await pendingWav;
+            if (token != _sessionToken) {
+              await _deleteTempFile(wavPath);
+              return;
+            }
+            if (i + 1 < kChunks.length && wavPath != null) {
+              pendingWav = _synthesizeKokoroWav(
+                text: kChunks[i + 1],
+                sid: shioriKokoroSid,
+                speed: 1.05,
+              );
+            } else {
+              pendingWav = null;
+            }
+            if (wavPath != null) {
+              final ok = await _playWavFile(wavPath: wavPath, token: token);
+              if (ok) {
+                playedAny = true;
+                if (token != _sessionToken) return;
+                if (i + 1 < kChunks.length) {
+                  await Future.delayed(const Duration(milliseconds: 80));
+                }
+                continue;
+              }
+            }
+            if (!playedAny) break;
+          }
+          if (playedAny) return;
+        }
+      }
+
+      // 3. Built-in device TTS fallback
       if (Platform.isLinux) return;
       final chunks = _splitIntoBreathChunks(cleaned, maxChars: 145);
       if (chunks.isEmpty) return;
@@ -1090,12 +1332,15 @@ class StudioTtsService {
     required StoryNode node,
     String preferredModel = '',
     bool expressiveMultiVoice = true,
+    int? narratorKokoroSid,
   }) async {
     final cleaned = text.replaceAll(inlineImageTokenRegex, '').trim();
     if (cleaned.isEmpty) return;
 
     await stop();
     final token = ++_sessionToken;
+    if (narratorKokoroSid != null) setNarratorKokoroSid(narratorKokoroSid);
+    await kokoro.refreshStatus();
     await loadVoices();
 
     if (!expressiveMultiVoice) {
@@ -1107,7 +1352,7 @@ class StudioTtsService {
         ),
       ];
       _assignVoices(_queue);
-      await _runQueue(token, aiMultiVoice: false, apiKey: apiKey);
+      await _runQueue(token, aiMultiVoice: false);
       return;
     }
 
@@ -1115,12 +1360,12 @@ class StudioTtsService {
       isPlaying: false,
       isPreparing: true,
       aiMultiVoiceEnabled: true,
-      isStudioNeuralVoice: apiKey.trim().isNotEmpty,
-      currentSpeaker: 'Studio Voice Director',
+      isKokoroVoice: kokoro.isInstalled,
+      currentSpeaker: kokoro.isInstalled ? 'Kokoro Voice Director' : 'Voice Director',
       currentEmotion: TtsEmotion.warm,
-      statusMessage: apiKey.trim().isNotEmpty
-          ? 'Casting Studio Neural voices & emotions...'
-          : 'Analyzing dialogue & human breath pacing...',
+      statusMessage: kokoro.isInstalled
+          ? 'Casting Kokoro offline neural voices...'
+          : 'Analyzing dialogue & breath pacing...',
     );
 
     List<TtsVoiceSegment> segments = [];
@@ -1143,12 +1388,9 @@ class StudioTtsService {
 
     _queue = segments;
     _assignVoices(_queue);
-    await _runQueue(token, aiMultiVoice: true, apiKey: apiKey);
+    await _runQueue(token, aiMultiVoice: true);
   }
 
-  /// Splits a book page into rolling context windows (~750 chars each) aligned on
-  /// paragraph/sentence boundaries so the Live Voice AI starts quickly and continuously
-  /// analyzes upcoming text while the current window is being read aloud.
   static List<String> _splitIntoLiveWindows(String text, {int maxChars = 750}) {
     final paragraphs = text
         .split(RegExp(r'\n+'))
@@ -1241,7 +1483,7 @@ class StudioTtsService {
         aiMultiVoiceEnabled: aiMultiVoice,
         isLiveContextMode: isLiveContextMode,
         isAnalyzingNext: isAnalyzingNext,
-        isStudioNeuralVoice: false,
+        isKokoroVoice: false,
         currentIndex: currentIndex,
         totalSegments: totalCount,
         currentSpeaker: seg.speaker,
@@ -1267,10 +1509,39 @@ class StudioTtsService {
     }
   }
 
+  /// Splits long narration/dialogue segments into ~170-char sentence chunks
+  /// for Kokoro-82M so chunk 0 synthesizes in ~250-450ms and chunk i+1
+  /// synthesizes in the background while chunk i plays (zero dead air).
+  List<TtsVoiceSegment> _expandForFastKokoro(List<TtsVoiceSegment> raw) {
+    final out = <TtsVoiceSegment>[];
+    for (final seg in raw) {
+      final clean = _sanitizeForSpeech(seg.text);
+      if (clean.isEmpty) continue;
+      if (clean.length <= 185) {
+        out.add(seg);
+        continue;
+      }
+      final chunks = _splitIntoBreathChunks(clean, maxChars: 170);
+      for (final c in chunks) {
+        final t = c.trim();
+        if (t.isEmpty) continue;
+        out.add(TtsVoiceSegment(
+          speaker: seg.speaker,
+          gender: seg.gender,
+          ageGroup: seg.ageGroup,
+          emotion: seg.emotion,
+          text: t,
+        ));
+      }
+    }
+    return out;
+  }
+
   /// Live Contextual Voice AI for the EPUB Viewer:
-  /// Continuously analyzes the page's words, emotional arcs, and speaking characters
-  /// in rolling windows with lookahead prefetching — zero user voice instructions needed.
-  /// Uses Gemini 3.8 Studio Neural voices when an API key is set, with offline fallback.
+  /// Uses offline Kokoro-82M neural voices (when downloaded) with sub-second
+  /// startup, sentence-level lookahead synthesis, compact index-only AI emotion
+  /// direction, and per-page analysis caching — falling back seamlessly to
+  /// on-device `flutter_tts` when Kokoro is not downloaded.
   Future<void> playLivePageStream({
     required String text,
     required String apiKey,
@@ -1278,6 +1549,7 @@ class StudioTtsService {
     required StoryNode? node,
     String preferredModel = '',
     String? languageCode,
+    int? narratorKokoroSid,
     VoidCallback? onPageFinished,
   }) async {
     final cleaned = text.replaceAll(inlineImageTokenRegex, '').trim();
@@ -1285,7 +1557,26 @@ class StudioTtsService {
 
     await stop();
     final token = ++_sessionToken;
-    await loadVoices();
+    if (narratorKokoroSid != null) setNarratorKokoroSid(narratorKokoroSid);
+
+    // Parallelize status check, Kokoro warm-up, and device voice loading
+    final initTasks = <Future<void>>[];
+    if (!kokoro.isInstalled) {
+      initTasks.add(kokoro.refreshStatus());
+    }
+    if (_voices.isEmpty) {
+      initTasks.add(loadVoices());
+    }
+    if (initTasks.isNotEmpty) {
+      await Future.wait(initTasks);
+    }
+    if (token != _sessionToken) return;
+
+    final useKokoro = kokoro.isInstalled;
+    if (useKokoro && !kokoro.isWorkerReady) {
+      // Boot ONNX worker concurrently while Window 0 emotion analysis runs!
+      unawaited(kokoro.warmUp());
+    }
 
     final sameBook = _activeBookId == novel.id;
     _activeBookId = novel.id;
@@ -1312,13 +1603,16 @@ class StudioTtsService {
           plainText: cleaned,
         );
 
-    final useStudioNeural = apiKey.trim().isNotEmpty;
+    final hasApiKey = apiKey.trim().isNotEmpty;
+    final pageCacheKey = Object.hash(novel.id, cleaned);
+    final cachedPageSegments = _pageAnalysisCache[pageCacheKey];
 
     Future<List<TtsVoiceSegment>> analyzeWindow(
       String windowText,
-      String prevCtx,
-    ) async {
-      if (useStudioNeural) {
+      String prevCtx, {
+      Duration timeout = const Duration(milliseconds: 4500),
+    }) async {
+      if (hasApiKey) {
         try {
           final existingCastMap = <String, String>{
             for (final e in _characterProfiles.entries)
@@ -1332,6 +1626,7 @@ class StudioTtsService {
             preferredModel: preferredModel,
             previousContext: prevCtx,
             existingCast: existingCastMap,
+            timeout: timeout,
           );
           if (directed.isNotEmpty) return directed;
         } catch (_) {}
@@ -1344,129 +1639,179 @@ class StudioTtsService {
       isPreparing: true,
       aiMultiVoiceEnabled: true,
       isLiveContextMode: true,
-      isAnalyzingNext: true,
-      isStudioNeuralVoice: useStudioNeural,
-      currentSpeaker: useStudioNeural ? 'Studio Voice AI' : 'Live Voice AI',
-      currentVoiceBadge: useStudioNeural ? 'Studio Neural Cast' : 'Reading Page Context',
+      isAnalyzingNext: cachedPageSegments == null,
+      isKokoroVoice: useKokoro,
+      currentSpeaker: useKokoro ? 'Kokoro Voice AI' : 'Live Voice AI',
+      currentVoiceBadge: useKokoro ? 'Kokoro Offline Cast' : 'Reading Page Context',
       currentEmotion: TtsEmotion.warm,
-      statusMessage: useStudioNeural
-          ? 'Casting Studio Neural voices & scene emotions...'
-          : 'Live local engine reading scene emotions...',
+      statusMessage: cachedPageSegments != null
+          ? 'Instant replay ready...'
+          : (useKokoro
+              ? 'Directing scene emotions & warming Kokoro...'
+              : 'Directing scene emotions...'),
     );
 
-    String rollingContext = '';
-    Future<List<TtsVoiceSegment>>? pendingNext =
-        analyzeWindow(windows[0], rollingContext);
+    // Helper to play a list of segments with continuous sentence-level Kokoro lookahead
+    Future<bool> playSegmentsBatch(
+      List<TtsVoiceSegment> rawSegments, {
+      required int windowDisplayIndex,
+      required int totalDisplayCount,
+      required bool hasNextWindow,
+    }) async {
+      final segments = useKokoro ? _expandForFastKokoro(rawSegments) : rawSegments;
+      if (segments.isEmpty) return true;
 
-    for (int w = 0; w < windows.length; w++) {
-      if (token != _sessionToken) return;
-      final segments = await pendingNext!;
-      if (token != _sessionToken) return;
-
-      _assignVoices(segments, preserveExistingCast: true);
-
-      final currentWinText = windows[w];
-      rollingContext = currentWinText.length > 260
-          ? currentWinText.substring(currentWinText.length - 260)
-          : currentWinText;
-
-      final hasNext = w + 1 < windows.length;
-      if (hasNext) {
-        pendingNext = analyzeWindow(windows[w + 1], rollingContext);
-      } else {
-        pendingNext = null;
-      }
-
-      // Lookahead Studio Neural WAV prefetch across segments in this window
       Future<String?>? prefetchedWav;
-      if (useStudioNeural && segments.isNotEmpty) {
+      if (useKokoro) {
         final firstSeg = segments[0];
-        final firstProfile = _characterProfiles[firstSeg.speaker.trim().toLowerCase()] ??
-            _characterProfiles['narrator'];
-        prefetchedWav = _synthesizeStudioWav(
-          apiKey: apiKey,
+        final firstProfile =
+            _characterProfiles[firstSeg.speaker.trim().toLowerCase()] ??
+                _characterProfiles['narrator'];
+        final spd = (firstSeg.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
+            .clamp(0.78, 1.32);
+        prefetchedWav = _synthesizeKokoroWav(
           text: firstSeg.text,
-          voiceName: firstProfile?.studioVoiceName ?? _narratorStudioVoice,
-          styleDirection: firstSeg.emotion.studioStyle,
+          sid: firstProfile?.kokoroSid ?? _narratorKokoroSid,
+          speed: spd,
         );
       }
 
       for (int sIdx = 0; sIdx < segments.length; sIdx++) {
-        if (token != _sessionToken) return;
+        if (token != _sessionToken) return false;
         final seg = segments[sIdx];
         final spkKey = seg.speaker.trim().toLowerCase();
         final profile =
             _characterProfiles[spkKey] ?? _characterProfiles['narrator'];
         final isNarrator = spkKey == 'narrator' || profile == null;
 
-        bool playedWithStudio = false;
-        if (useStudioNeural && prefetchedWav != null) {
+        bool playedWithKokoro = false;
+        if (prefetchedWav != null) {
           final wavPath = await prefetchedWav;
           if (token != _sessionToken) {
             await _deleteTempFile(wavPath);
-            return;
+            return false;
           }
-          // Kick off prefetch for next segment while current segment plays
-          if (sIdx + 1 < segments.length) {
+          if (sIdx + 1 < segments.length && wavPath != null && useKokoro) {
             final nextSeg = segments[sIdx + 1];
             final nextProfile =
                 _characterProfiles[nextSeg.speaker.trim().toLowerCase()] ??
                     _characterProfiles['narrator'];
-            prefetchedWav = _synthesizeStudioWav(
-              apiKey: apiKey,
+            final nextSpd =
+                (nextSeg.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
+                    .clamp(0.78, 1.32);
+            prefetchedWav = _synthesizeKokoroWav(
               text: nextSeg.text,
-              voiceName: nextProfile?.studioVoiceName ?? _narratorStudioVoice,
-              styleDirection: nextSeg.emotion.studioStyle,
+              sid: nextProfile?.kokoroSid ?? _narratorKokoroSid,
+              speed: nextSpd,
             );
           } else {
             prefetchedWav = null;
           }
 
           if (wavPath != null) {
-            final voiceTag = profile?.studioVoiceName ?? _narratorStudioVoice;
+            final sid = profile?.kokoroSid ?? _narratorKokoroSid;
+            final vLabel = KokoroVoiceService.speakerLabelForSid(sid);
             stateNotifier.value = TtsPlaybackState(
               isPlaying: true,
               isPreparing: false,
               aiMultiVoiceEnabled: true,
               isLiveContextMode: true,
-              isAnalyzingNext: hasNext,
-              isStudioNeuralVoice: true,
-              currentIndex: w + 1,
-              totalSegments: windows.length,
+              isAnalyzingNext: hasNextWindow,
+              isKokoroVoice: true,
+              currentIndex: windowDisplayIndex,
+              totalSegments: totalDisplayCount,
               currentSpeaker: seg.speaker,
-              currentVoiceBadge: '${profile?.badgeLabel ?? "Constant Narrator"} · $voiceTag',
+              currentVoiceBadge: '${profile?.badgeLabel ?? "Constant Narrator"} · $vLabel',
               currentEmotion: seg.emotion,
               currentSnippet: _sanitizeForSpeech(seg.text),
             );
-            playedWithStudio = await _playStudioWavFile(
+            playedWithKokoro = await _playWavFile(
               wavPath: wavPath,
               token: token,
               volume: seg.emotion.volume,
-              playbackRate: 1.0 + (_baseRateOffset * 1.4),
             );
           }
         }
 
-        if (!playedWithStudio) {
-          if (token != _sessionToken) return;
+        if (!playedWithKokoro) {
+          if (token != _sessionToken) return false;
           await _speakSegmentDeviceFallback(
             token: token,
             seg: seg,
             profile: profile,
             isNarrator: isNarrator,
-            currentIndex: w + 1,
-            totalCount: windows.length,
+            currentIndex: windowDisplayIndex,
+            totalCount: totalDisplayCount,
             aiMultiVoice: true,
             isLiveContextMode: true,
-            isAnalyzingNext: hasNext,
+            isAnalyzingNext: hasNextWindow,
           );
         }
 
-        if (token != _sessionToken) return;
-        final pauseMs = playedWithStudio
-            ? (seg.emotion.pauseMs * 0.55).round().clamp(80, 260)
+        if (token != _sessionToken) return false;
+        final pauseMs = playedWithKokoro
+            ? (seg.emotion.pauseMs * 0.45).round().clamp(60, 210)
             : seg.emotion.pauseMs;
         await Future.delayed(Duration(milliseconds: pauseMs));
+      }
+      return true;
+    }
+
+    if (cachedPageSegments != null && cachedPageSegments.isNotEmpty) {
+      _assignVoices(cachedPageSegments, preserveExistingCast: true);
+      final completed = await playSegmentsBatch(
+        cachedPageSegments,
+        windowDisplayIndex: 1,
+        totalDisplayCount: 1,
+        hasNextWindow: false,
+      );
+      if (!completed || token != _sessionToken) return;
+    } else {
+      String rollingContext = '';
+      // Tight 2.6s budget for Window 0 so playback starts fast even on slow networks;
+      // subsequent windows run concurrently with a full 4.5s budget while Window 0 plays!
+      Future<List<TtsVoiceSegment>>? pendingNext = analyzeWindow(
+        windows[0],
+        rollingContext,
+        timeout: const Duration(milliseconds: 2600),
+      );
+
+      final allDirectedForCache = <TtsVoiceSegment>[];
+
+      for (int w = 0; w < windows.length; w++) {
+        if (token != _sessionToken) return;
+        final segments = await pendingNext!;
+        if (token != _sessionToken) return;
+
+        allDirectedForCache.addAll(segments);
+        _assignVoices(segments, preserveExistingCast: true);
+
+        final currentWinText = windows[w];
+        rollingContext = currentWinText.length > 260
+            ? currentWinText.substring(currentWinText.length - 260)
+            : currentWinText;
+
+        final hasNext = w + 1 < windows.length;
+        if (hasNext) {
+          pendingNext = analyzeWindow(windows[w + 1], rollingContext);
+        } else {
+          pendingNext = null;
+        }
+
+        final completed = await playSegmentsBatch(
+          segments,
+          windowDisplayIndex: w + 1,
+          totalDisplayCount: windows.length,
+          hasNextWindow: hasNext,
+        );
+        if (!completed || token != _sessionToken) return;
+      }
+
+      if (allDirectedForCache.isNotEmpty) {
+        if (_pageAnalysisCache.length >= 12) {
+          _pageAnalysisCache.remove(_pageAnalysisCache.keys.first);
+        }
+        _pageAnalysisCache[pageCacheKey] = allDirectedForCache;
       }
     }
 
@@ -1519,14 +1864,13 @@ class StudioTtsService {
     int otherIdx = 0;
     int nextIdx = _speakerVoiceIndex.length;
 
-    // Always lock Narrator to index 0 and its constant Studio voice (Charon)
     _speakerVoiceIndex.putIfAbsent('narrator', () => 0);
     _characterProfiles.putIfAbsent('narrator', () => CharacterVoiceProfile(
       speaker: 'Narrator',
       gender: CharacterGender.neutral,
       ageGroup: CharacterAgeGroup.adult,
       voice: narratorVoice,
-      studioVoiceName: _narratorStudioVoice,
+      kokoroSid: _narratorKokoroSid,
       basePitch: 0.98,
       rateDelta: 0.0,
     ));
@@ -1549,7 +1893,7 @@ class StudioTtsService {
         chosen = narratorVoice;
       }
 
-      final studioVoice = _pickStudioVoiceForCharacter(
+      final kokoroSid = _pickKokoroSidForCharacter(
         gender: seg.gender,
         ageGroup: seg.ageGroup,
         castIndex: castSlot,
@@ -1585,31 +1929,34 @@ class StudioTtsService {
         gender: seg.gender,
         ageGroup: seg.ageGroup,
         voice: chosen,
-        studioVoiceName: studioVoice,
+        kokoroSid: kokoroSid,
         basePitch: pitch,
         rateDelta: rateDelta,
       );
     }
   }
 
-  Future<void> _runQueue(
-    int token, {
-    required bool aiMultiVoice,
-    String apiKey = '',
-  }) async {
-    final useStudioNeural = apiKey.trim().isNotEmpty;
+  Future<void> _runQueue(int token, {required bool aiMultiVoice}) async {
+    final useKokoro = kokoro.isInstalled;
+    if (useKokoro && _queue.isNotEmpty) {
+      final expanded = _expandForFastKokoro(_queue);
+      _queue
+        ..clear()
+        ..addAll(expanded);
+    }
 
     Future<String?>? prefetchedWav;
-    if (useStudioNeural && _queue.isNotEmpty) {
+    if (useKokoro && _queue.isNotEmpty) {
       final firstSeg = _queue[0];
       final firstProfile =
           _characterProfiles[firstSeg.speaker.trim().toLowerCase()] ??
               _characterProfiles['narrator'];
-      prefetchedWav = _synthesizeStudioWav(
-        apiKey: apiKey,
+      final spd = (firstSeg.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
+          .clamp(0.78, 1.32);
+      prefetchedWav = _synthesizeKokoroWav(
         text: firstSeg.text,
-        voiceName: firstProfile?.studioVoiceName ?? _narratorStudioVoice,
-        styleDirection: firstSeg.emotion.studioStyle,
+        sid: firstProfile?.kokoroSid ?? _narratorKokoroSid,
+        speed: spd,
       );
     }
 
@@ -1620,54 +1967,56 @@ class StudioTtsService {
       final profile = _characterProfiles[spkKey] ?? _characterProfiles['narrator'];
       final isNarrator = spkKey == 'narrator' || profile == null;
 
-      bool playedWithStudio = false;
-      if (useStudioNeural && prefetchedWav != null) {
+      bool playedWithKokoro = false;
+      if (prefetchedWav != null) {
         final wavPath = await prefetchedWav;
         if (token != _sessionToken) {
           await _deleteTempFile(wavPath);
           return;
         }
-        if (i + 1 < _queue.length) {
+        if (i + 1 < _queue.length && wavPath != null && useKokoro) {
           final nextSeg = _queue[i + 1];
           final nextProfile =
               _characterProfiles[nextSeg.speaker.trim().toLowerCase()] ??
                   _characterProfiles['narrator'];
-          prefetchedWav = _synthesizeStudioWav(
-            apiKey: apiKey,
+          final nextSpd =
+              (nextSeg.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
+                  .clamp(0.78, 1.32);
+          prefetchedWav = _synthesizeKokoroWav(
             text: nextSeg.text,
-            voiceName: nextProfile?.studioVoiceName ?? _narratorStudioVoice,
-            styleDirection: nextSeg.emotion.studioStyle,
+            sid: nextProfile?.kokoroSid ?? _narratorKokoroSid,
+            speed: nextSpd,
           );
         } else {
           prefetchedWav = null;
         }
 
         if (wavPath != null) {
-          final voiceTag = profile?.studioVoiceName ?? _narratorStudioVoice;
+          final sid = profile?.kokoroSid ?? _narratorKokoroSid;
+          final vLabel = KokoroVoiceService.speakerLabelForSid(sid);
           stateNotifier.value = TtsPlaybackState(
             isPlaying: true,
             isPreparing: false,
             aiMultiVoiceEnabled: aiMultiVoice,
             isLiveContextMode: stateNotifier.value.isLiveContextMode,
             isAnalyzingNext: stateNotifier.value.isAnalyzingNext,
-            isStudioNeuralVoice: true,
+            isKokoroVoice: true,
             currentIndex: i + 1,
             totalSegments: _queue.length,
             currentSpeaker: seg.speaker,
-            currentVoiceBadge: '${profile?.badgeLabel ?? "Constant Narrator"} · $voiceTag',
+            currentVoiceBadge: '${profile?.badgeLabel ?? "Constant Narrator"} · $vLabel',
             currentEmotion: seg.emotion,
             currentSnippet: _sanitizeForSpeech(seg.text),
           );
-          playedWithStudio = await _playStudioWavFile(
+          playedWithKokoro = await _playWavFile(
             wavPath: wavPath,
             token: token,
             volume: seg.emotion.volume,
-            playbackRate: 1.0 + (_baseRateOffset * 1.4),
           );
         }
       }
 
-      if (!playedWithStudio) {
+      if (!playedWithKokoro) {
         if (token != _sessionToken) return;
         await _speakSegmentDeviceFallback(
           token: token,
@@ -1683,7 +2032,7 @@ class StudioTtsService {
       }
 
       if (token != _sessionToken) return;
-      final pauseMs = playedWithStudio
+      final pauseMs = playedWithKokoro
           ? (seg.emotion.pauseMs * 0.55).round().clamp(80, 260)
           : seg.emotion.pauseMs;
       await Future.delayed(Duration(milliseconds: pauseMs));
@@ -1698,8 +2047,6 @@ class StudioTtsService {
     }
   }
 
-  /// Smart offline parser that separates narration from quoted dialogue and
-  /// infers emotional prosody from punctuation & narrative cues.
   static List<TtsVoiceSegment> parseOfflineExpressive(String text) {
     final segments = <TtsVoiceSegment>[];
     final paragraphs = text
@@ -1832,7 +2179,9 @@ class StudioTtsService {
     _completeUtterance();
     _completeStudioPlayback();
     _studioCompleteSub?.cancel();
+    _studioStateSub?.cancel();
     _studioPlayer.dispose();
+    kokoro.dispose();
     if (!Platform.isLinux) {
       _tts.stop();
     }

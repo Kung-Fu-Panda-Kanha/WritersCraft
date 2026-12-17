@@ -449,6 +449,9 @@ class AppState extends ChangeNotifier {
     String? preferredAiModel,
     bool? quietEditorialMode,
     bool? shioriVoiceEnabled,
+    String? shioriVoiceEngine,
+    int? shioriKokoroSid,
+    int? narratorKokoroSid,
   }) {
     if (themePreset != null) _prefs.themePreset = themePreset;
     if (accentColorValue != null) _prefs.accentColorValue = accentColorValue;
@@ -506,6 +509,12 @@ class AppState extends ChangeNotifier {
     if (preferredAiModel != null) _prefs.preferredAiModel = preferredAiModel.trim();
     if (quietEditorialMode != null) _prefs.quietEditorialMode = quietEditorialMode;
     if (shioriVoiceEnabled != null) _prefs.shioriVoiceEnabled = shioriVoiceEnabled;
+    if (shioriVoiceEngine != null) _prefs.shioriVoiceEngine = shioriVoiceEngine;
+    if (shioriKokoroSid != null) _prefs.shioriKokoroSid = shioriKokoroSid;
+    if (narratorKokoroSid != null) {
+      _prefs.narratorKokoroSid = narratorKokoroSid;
+      tts.setNarratorKokoroSid(narratorKokoroSid);
+    }
     _storage.savePreferences(_prefs);
     notifyListeners();
   }

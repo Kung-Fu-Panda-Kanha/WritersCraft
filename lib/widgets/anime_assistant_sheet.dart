@@ -565,7 +565,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
 
   void _speakLineIfEnabled(String text, ShioriExpression exp, {bool force = false}) {
     if (!force && !widget.appState.prefs.shioriVoiceEnabled) return;
-    widget.appState.tts.speakAsShiori(text: text, moodTag: _rawMoodTag.isNotEmpty ? _rawMoodTag : exp.name, apiKey: widget.appState.prefs.geminiApiKey);
+    widget.appState.tts.speakAsShiori(text: text, moodTag: _rawMoodTag.isNotEmpty ? _rawMoodTag : exp.name, apiKey: widget.appState.prefs.geminiApiKey, shioriEngine: widget.appState.prefs.shioriVoiceEngine, shioriKokoroSid: widget.appState.prefs.shioriKokoroSid);
   }
 
   Future<void> _listenToVoice() async {

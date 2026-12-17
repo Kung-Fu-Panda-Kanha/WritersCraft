@@ -125,6 +125,7 @@ class _UnitEditorViewState extends State<UnitEditorView> {
       node: node,
       preferredModel: widget.appState.prefs.preferredAiModel,
       expressiveMultiVoice: _aiMultiVoiceTts,
+      narratorKokoroSid: widget.appState.prefs.narratorKokoroSid,
     );
   }
 

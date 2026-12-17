@@ -89,7 +89,6 @@ void _kokoroWorkerMain(_KokoroWorkerInit init) {
         debug: false,
         provider: 'cpu',
       ),
-      maxNumSentences: 1,
     );
     tts = sherpa_onnx.OfflineTts(config);
     init.mainPort.send(receivePort.sendPort);

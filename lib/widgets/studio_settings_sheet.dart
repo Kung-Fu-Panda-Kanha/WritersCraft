@@ -5,13 +5,13 @@ import '../services/kokoro_voice_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'about_creator_sheet.dart';
+import 'scratchpad_sheet.dart';
+import 'quote_card_sheet.dart';
 import 'anime_assistant_sheet.dart';
 import 'author_profile_sheet.dart';
 import 'cloud_account_sheet.dart';
 import 'customize_studio_sheet.dart';
 import 'pin_lock_overlay.dart';
-import 'quote_card_sheet.dart';
-import 'scratchpad_sheet.dart';
 import 'shiori_memory_sheet.dart';
 import 'trash_sheet.dart';
 
@@ -24,12 +24,10 @@ class StudioSettingsSheet extends StatefulWidget {
   const StudioSettingsSheet({super.key, required this.appState});
 
   static Future<void> show(BuildContext context, AppState appState) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => StudioSettingsSheet(appState: appState),
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => StudioSettingsSheet(appState: appState),
+      ),
     );
   }
 
@@ -165,210 +163,41 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
         final trashCount = appState.trashItems.length;
         final (driveLabel, driveColor) = _driveStatusBadge();
 
-        final totalWorks = appState.novels.length;
-        final totalWords = appState.totalStudioWords;
-        final todayWords = appState.todayWordsWritten;
-        final streak = appState.globalStreakDays;
-        final dailyGoal = prefs.dailyWordGoal > 0 ? prefs.dailyWordGoal : 500;
-        final goalProgress = (todayWords / dailyGoal).clamp(0.0, 1.0);
-        final scratchWords = prefs.studioScratchpad.trim().isEmpty
-            ? 0
-            : prefs.studioScratchpad.trim().split(RegExp(r'\s+')).length;
-
-        return DraggableScrollableSheet(
-          initialChildSize: 0.86,
-          minChildSize: 0.55,
-          maxChildSize: 0.94,
-          expand: false,
-          builder: (ctx, scrollCtrl) {
-            return Container(
-              decoration: BoxDecoration(
-                color: Color(prefs.themePreset.cardHex).withOpacity(0.98),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(26)),
-                border: Border.all(color: Theme.of(ctx).dividerColor),
-              ),
-              child: Column(
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 10, bottom: 6),
-                      decoration: BoxDecoration(
-                        color: cs.onSurface.withOpacity(0.22),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
+        return Scaffold(
+          backgroundColor: Color(prefs.themePreset.bgHex),
+          appBar: AppBar(
+            backgroundColor: Color(prefs.themePreset.bgHex),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Settings',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: cs.primary.withOpacity(0.14),
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          child: Icon(
-                            Icons.tune_rounded,
-                            color: cs.primary,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Studio Settings',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                              Text(
-                                "Writer's Craft v${AppUpdateService.currentVersion} · Studio Edition",
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: cs.onSurface.withOpacity(0.58),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 22),
-                          onPressed: () => Navigator.pop(context),
-                        ),
-                      ],
-                    ),
+                ),
+                Text(
+                  "Writer's Craft v${AppUpdateService.currentVersion}",
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w400,
+                    color: cs.onSurface.withOpacity(0.55),
                   ),
-                  const Divider(height: 1),
-
-                  Expanded(
-                    child: ListView(
-                      controller: scrollCtrl,
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                      children: [
-                        // Studio Overview Card
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest.withOpacity(0.26),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: cs.outlineVariant.withOpacity(0.28),
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  _StatCell(
-                                    label: 'Works',
-                                    value: '$totalWorks',
-                                    color: cs.primary,
-                                  ),
-                                  _StatCell(
-                                    label: 'Total Words',
-                                    value: _formatCount(totalWords),
-                                    color: cs.onSurface,
-                                  ),
-                                  _StatCell(
-                                    label: 'Today',
-                                    value: _formatCount(todayWords),
-                                    color: const Color(0xFF10B981),
-                                  ),
-                                  _StatCell(
-                                    label: 'Streak',
-                                    value: '${streak}d',
-                                    color: const Color(0xFFF59E0B),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Text(
-                                    'Daily Goal ($todayWords / $dailyGoal words)',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurface.withOpacity(0.65),
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    '${(goalProgress * 100).round()}%',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: cs.primary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 5),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: goalProgress,
-                                  minHeight: 5,
-                                  backgroundColor:
-                                      cs.onSurface.withOpacity(0.1),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // 12-Week Writing Activity Heatmap
-                        _WritingHeatmapCard(
-                          dailyWordLog: appState.globalDailyWordLog,
-                          dailyGoal: dailyGoal,
-                        ),
-                        const SizedBox(height: 18),
-
-                        // Section 0: Creative Tools (v${AppUpdateService.currentVersion})
-                        const _SectionHeader(title: 'CREATIVE TOOLS'),
-                        _SettingsCard(
-                          children: [
-                            _SettingsNavRow(
-                              icon: Icons.sticky_note_2_outlined,
-                              title: 'Quick Capture Scratchpad',
-                              subtitle:
-                                  'Jot sudden dialogue, metaphors, or plot ideas & append to any work',
-                              trailingBadge:
-                                  scratchWords > 0 ? '${scratchWords}w' : null,
-                              trailingBadgeColor: cs.primary,
-                              onTap: () {
-                                Navigator.pop(context);
-                                ScratchpadSheet.show(context, appState);
-                              },
-                            ),
-                            const Divider(height: 1, indent: 52),
-                            _SettingsNavRow(
-                              icon: Icons.format_quote_rounded,
-                              title: 'Shareable Quote Cards',
-                              subtitle:
-                                  'Export HD aesthetic cards for your favorite lines & poems',
-                              trailingBadge: 'NEW',
-                              trailingBadgeColor: const Color(0xFF10B981),
-                              onTap: () {
-                                Navigator.pop(context);
-                                QuoteCardSheet.show(context, appState: appState);
-                              },
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-
+                ),
+              ],
+            ),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+            children: [
                         // Section 1: Appearance & Customization
                         const _SectionHeader(title: 'APPEARANCE & STUDIO'),
                         _SettingsCard(
@@ -731,17 +560,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                 ShioriMemorySheet.show(context, appState);
                               },
                             ),
-                            const Divider(height: 1, indent: 52),
-                            _SettingsNavRow(
-                              icon: Icons.auto_stories_outlined,
-                              title: 'Replay Shiori Studio Tour',
-                              subtitle:
-                                  'Walk through Works, Craft AI, Reader & Music',
-                              onTap: () {
-                                Navigator.pop(context);
-                                AppWalkthroughSheet.show(context, appState);
-                              },
-                            ),
+
                             const Divider(height: 1, indent: 52),
                             _SettingsNavRow(
                               icon: hasPin
@@ -762,6 +581,41 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                   appState,
                                 );
                               },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+
+                        // Section 4: Tools & Extras (all studio extras kept accessible)
+                        const _SectionHeader(title: 'TOOLS & EXTRAS'),
+                        _SettingsCard(
+                          children: [
+                            _SettingsNavRow(
+                              icon: Icons.sticky_note_2_outlined,
+                              title: 'Quick Capture Scratchpad',
+                              subtitle: 'Jot ideas & append to any work',
+                              onTap: () => ScratchpadSheet.show(context, appState),
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            _SettingsNavRow(
+                              icon: Icons.format_quote_rounded,
+                              title: 'Shareable Quote Cards',
+                              subtitle: 'Export aesthetic quote cards',
+                              onTap: () => QuoteCardSheet.show(context, appState: appState),
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            _SettingsNavRow(
+                              icon: Icons.auto_stories_outlined,
+                              title: 'Replay Shiori Studio Tour',
+                              subtitle: 'Walk through Works, AI, Reader & Music',
+                              onTap: () => AppWalkthroughSheet.show(context, appState),
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            _SettingsNavRow(
+                              icon: Icons.new_releases_outlined,
+                              title: "What's New in v${AppUpdateService.currentVersion}",
+                              subtitle: 'Recent highlights & improvements',
+                              onTap: () => AppUpdateService.showWhatsNewSheet(context),
                             ),
                           ],
                         ),
@@ -789,16 +643,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             ),
                             const Divider(height: 1, indent: 52),
                             _SettingsNavRow(
-                              icon: Icons.new_releases_outlined,
-                              title: "What's New in v${AppUpdateService.currentVersion}",
-                              subtitle: 'Studio Edition highlights & new tools',
-                              onTap: () {
-                                Navigator.pop(context);
-                                AppUpdateService.showWhatsNewSheet(context);
-                              },
-                            ),
-                            const Divider(height: 1, indent: 52),
-                            _SettingsNavRow(
                               icon: Icons.info_outline_rounded,
                               title: "About Writer's Craft™",
                               subtitle: 'Crafted by Panda · Links & credits',
@@ -809,13 +653,8 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
+            ],
+          ),
         );
       },
     );

@@ -29,6 +29,8 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
   Timer? _tickTimer;
   VideoPlayerController? _videoController;
   String? _loadedVideoPath;
+  String? _checkedPhotoPath;
+  bool _cachedPhotoExists = false;
   double _loadedSpeed = 1.0;
   bool _pausedForKeyboard = false;
   bool _appBackgrounded = false;
@@ -50,9 +52,9 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
     if (needsAnim && !_pausedForKeyboard && !_appBackgrounded) {
       if (_tickTimer == null) {
         // 20fps ambient tick: cuts 120Hz GPU/CPU wallpaper work by ~83% so phone stays cool
-        _tickTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        _tickTimer = Timer.periodic(const Duration(milliseconds: 83), (_) {
           final speed = widget.prefs.wallpaperSpeed.clamp(0.4, 2.0);
-          final step = (50.0 / (28000.0 / speed));
+          final step = (83.0 / (28000.0 / speed));
           _phase.value = (_phase.value + step) % 1.0;
         });
       }
@@ -154,10 +156,14 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
 
     final hasVideo =
         _videoController != null && _videoController!.value.isInitialized;
-    final hasPhoto = !hasVideo &&
-        prefs.customWallpaperPath != null &&
-        prefs.customWallpaperPath!.isNotEmpty &&
-        File(prefs.customWallpaperPath!).existsSync();
+    final photoPath = prefs.customWallpaperPath;
+    if (photoPath != _checkedPhotoPath) {
+      _checkedPhotoPath = photoPath;
+      _cachedPhotoExists = photoPath != null &&
+          photoPath.isNotEmpty &&
+          File(photoPath).existsSync();
+    }
+    final hasPhoto = !hasVideo && _cachedPhotoExists;
 
     final baseBg = Color(prefs.customBgColorValue ?? prefs.themePreset.bgHex);
 
@@ -183,7 +189,7 @@ class _WallpaperBackdropState extends State<WallpaperBackdrop>
           )
         else if (hasPhoto)
           RepaintBoundary(
-            child: prefs.wallpaperBlur > 0.1
+            child: prefs.wallpaperBlur > 0.1 && !keyboardOpen
                 ? ImageFiltered(
                     imageFilter: ImageFilter.blur(
                       sigmaX: prefs.wallpaperBlur,

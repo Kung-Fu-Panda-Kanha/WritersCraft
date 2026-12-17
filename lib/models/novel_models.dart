@@ -452,8 +452,17 @@ class StoryNode {
     return null;
   }
 
-  /// Words directly inside this page (excluding inline [[IMG:...]] markers).
-  int get ownWordCount => countUnicodeWords(plainText);
+  String? _cachedWordCountText;
+  int _cachedWordCount = 0;
+
+  /// Words directly inside this page (excluding inline [[IMG:...]] markers),
+  /// memoized by string identity so UI rebuilds stay O(1) across 300+ units.
+  int get ownWordCount {
+    if (identical(_cachedWordCountText, plainText)) return _cachedWordCount;
+    _cachedWordCountText = plainText;
+    _cachedWordCount = countUnicodeWords(plainText);
+    return _cachedWordCount;
+  }
 
   /// Total words including this page and all nested sub-pages.
   int get totalWordCount =>

@@ -350,31 +350,19 @@ class StudioTtsService {
     required CharacterAgeGroup ageGroup,
     required int castIndex,
   }) {
-    if (ageGroup == CharacterAgeGroup.child) {
-      const pool = [10, 39]; // af_sky, jf_nezumi
-      return pool[castIndex % pool.length];
-    }
+    // Curated minimal cast: 4 distinct dialogue voices (Emma, Sky, Puck, Onyx)
+    // + constant Narrator (George UK / Michael US) — clean & consistent.
     if (gender == CharacterGender.female) {
-      if (ageGroup == CharacterAgeGroup.young) {
-        const pool = [1, 2, 3]; // af_aoede, af_bella, af_heart
-        return pool[castIndex % pool.length];
-      }
-      const pool = [21, 5, 22]; // bf_emma, af_kore, bf_isabella
-      return pool[castIndex % pool.length];
+      return (ageGroup == CharacterAgeGroup.child || ageGroup == CharacterAgeGroup.young)
+          ? 10 // af_sky (Youthful Female)
+          : 21; // bf_emma (Warm Adult/Elder Female)
     }
     if (gender == CharacterGender.male) {
-      if (ageGroup == CharacterAgeGroup.elder) {
-        const pool = [17, 27]; // am_onyx, bm_lewis
-        return pool[castIndex % pool.length];
-      }
-      if (ageGroup == CharacterAgeGroup.young) {
-        const pool = [18, 15]; // am_puck, am_liam
-        return pool[castIndex % pool.length];
-      }
-      const pool = [14, 16, 11]; // am_fenrir, am_michael, am_adam
-      return pool[castIndex % pool.length];
+      return (ageGroup == CharacterAgeGroup.child || ageGroup == CharacterAgeGroup.young)
+          ? 18 // am_puck (Youthful Male)
+          : 17; // am_onyx (Deep Adult/Elder Male)
     }
-    const neutralPool = [3, 18, 1, 21];
+    const neutralPool = [21, 18, 10, 17];
     return neutralPool[castIndex % neutralPool.length];
   }
 
@@ -558,6 +546,8 @@ class StudioTtsService {
 
   Future<void> _deleteTempFile(String? path) async {
     if (path == null) return;
+    // Never delete persistent cached Shiori Leda WAV clips
+    if (path.contains('shiori_leda_cache')) return;
     _tempAudioFiles.remove(path);
     try {
       final f = File(path);
@@ -690,15 +680,97 @@ class StudioTtsService {
     return null;
   }
 
+  static const int _maxLedaCacheBytes = 30 * 1024 * 1024; // 30 MB hard cap
+
+  String _ledaCacheKey(String cleanText, String styleDirection) {
+    final norm = '${cleanText.toLowerCase().trim()}|${styleDirection.toLowerCase().trim()}';
+    // Deterministic 64-bit FNV-1a hash (hex)
+    int h = 0xcbf29ce484222325;
+    for (final b in utf8.encode(norm)) {
+      h ^= b;
+      h = (h * 0x100000001b3) & 0x7fffffffffffffff;
+    }
+    return 'leda_${h.toRadixString(16).padLeft(16, '0')}.wav';
+  }
+
+  Future<Directory?> _ledaCacheDir() async {
+    try {
+      final base = await getApplicationSupportDirectory();
+      final dir = Directory('${base.path}/shiori_leda_cache');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return dir;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _lookupCachedLedaWav(String cleanText, String styleDirection) async {
+    try {
+      final dir = await _ledaCacheDir();
+      if (dir == null) return null;
+      final file = File('${dir.path}/${_ledaCacheKey(cleanText, styleDirection)}');
+      if (await file.exists() && await file.length() > 44) {
+        return file.path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _storeCachedLedaWav(
+    String tempWavPath,
+    String cleanText,
+    String styleDirection,
+  ) async {
+    try {
+      final dir = await _ledaCacheDir();
+      if (dir == null) return tempWavPath;
+      final dest = File('${dir.path}/${_ledaCacheKey(cleanText, styleDirection)}');
+      await File(tempWavPath).copy(dest.path);
+      unawaited(_deleteTempFile(tempWavPath));
+      unawaited(_pruneLedaCache(dir));
+      return dest.path;
+    } catch (_) {
+      return tempWavPath;
+    }
+  }
+
+  Future<void> _pruneLedaCache(Directory dir) async {
+    try {
+      final entries = <({File file, int size, DateTime modified})>[];
+      int totalBytes = 0;
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final stat = await entity.stat();
+        totalBytes += stat.size;
+        entries.add((file: entity, size: stat.size, modified: stat.modified));
+      }
+      if (totalBytes <= _maxLedaCacheBytes) return;
+      entries.sort((a, b) => a.modified.compareTo(b.modified)); // oldest first
+      for (final e in entries) {
+        if (totalBytes <= _maxLedaCacheBytes) break;
+        try {
+          await e.file.delete();
+          totalBytes -= e.size;
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   Future<String?> _synthesizeGoogleShioriWav({
     required String apiKey,
     required String text,
     required String styleDirection,
   }) async {
+    final cleanText = _sanitizeForSpeech(text);
+    if (cleanText.isEmpty) return null;
+    // Serve locally cached Leda clip immediately (0 API calls, works offline & during 429 cooldown)
+    final cached = await _lookupCachedLedaWav(cleanText, styleDirection);
+    if (cached != null) return cached;
     if (!_canUseGoogleTts(apiKey)) return null;
     final key = apiKey.trim();
-    final cleanText = _sanitizeForSpeech(text);
-    if (key.isEmpty || cleanText.isEmpty) return null;
+    if (key.isEmpty) return null;
 
     final routes = <int>[
       _preferredGoogleRoute,
@@ -743,13 +815,13 @@ class StudioTtsService {
             _preferredGoogleRoute = route;
             _googleCooldownUntil = null;
             lastStudioDiagnostic = null;
-            return wav;
+            return await _storeCachedLedaWav(wav, cleanText, styleDirection);
           }
         } catch (e) {
           lastStudioDiagnostic = e.toString();
         }
       }
-      _googleCooldownUntil = DateTime.now().add(const Duration(seconds: 45));
+      _googleCooldownUntil = DateTime.now().add(const Duration(minutes: 5));
       return null;
     } finally {
       client.close(force: true);
@@ -888,13 +960,11 @@ class StudioTtsService {
         return 'Google audio downloaded, but playback failed ($err).';
       }
       final err = lastStudioDiagnostic ?? 'Unknown API error';
-      await speakAsShiori(
-        text: sample,
-        moodTag: 'happy',
-        shioriEngine: kokoro.isInstalled ? 'kokoro' : 'device',
-        shioriKokoroSid: shioriKokoroSid,
-      );
-      return 'Google TTS unavailable ($err) — played fallback voice instead.';
+      if (err.contains('429')) {
+        _googleCooldownUntil = DateTime.now().add(const Duration(minutes: 5));
+        return 'Google TTS quota limit reached (HTTP 429). Tap "Kokoro Offline" above for unlimited consistent Shiori voice!';
+      }
+      return 'Google TTS unavailable ($err). Tap "Kokoro Offline" above for reliable offline voice.';
     } finally {
       if (token == _sessionToken) {
         shioriSpeakingNotifier.value = false;
@@ -1156,7 +1226,7 @@ class StudioTtsService {
 
       // 2. Kokoro Offline Neural Voice (when chosen OR as offline fallback for Google)
       if (shioriEngine != 'device' && kokoro.isInstalled) {
-        final kChunks = _splitIntoBreathChunks(cleaned, maxChars: 240);
+        final kChunks = _splitIntoBreathChunks(cleaned, maxChars: 115);
         if (kChunks.isNotEmpty) {
           Future<String?>? pendingWav = _synthesizeKokoroWav(
             text: kChunks[0],
@@ -1517,11 +1587,11 @@ class StudioTtsService {
     for (final seg in raw) {
       final clean = _sanitizeForSpeech(seg.text);
       if (clean.isEmpty) continue;
-      if (clean.length <= 185) {
+      if (clean.length <= 105) {
         out.add(seg);
         continue;
       }
-      final chunks = _splitIntoBreathChunks(clean, maxChars: 170);
+      final chunks = _splitIntoBreathChunks(clean, maxChars: 95);
       for (final c in chunks) {
         final t = c.trim();
         if (t.isEmpty) continue;
@@ -1651,7 +1721,8 @@ class StudioTtsService {
               : 'Directing scene emotions...'),
     );
 
-    // Helper to play a list of segments with continuous sentence-level Kokoro lookahead
+    // Helper to play a list of segments with a 3-chunk rolling Kokoro lookahead
+    // buffer so short headings never stall waiting for the next paragraph.
     Future<bool> playSegmentsBatch(
       List<TtsVoiceSegment> rawSegments, {
       required int windowDisplayIndex,
@@ -1661,19 +1732,27 @@ class StudioTtsService {
       final segments = useKokoro ? _expandForFastKokoro(rawSegments) : rawSegments;
       if (segments.isEmpty) return true;
 
-      Future<String?>? prefetchedWav;
-      if (useKokoro) {
-        final firstSeg = segments[0];
-        final firstProfile =
-            _characterProfiles[firstSeg.speaker.trim().toLowerCase()] ??
+      final Map<int, Future<String?>> wavQueue = {};
+      void scheduleChunk(int idx) {
+        if (!useKokoro || idx >= segments.length || wavQueue.containsKey(idx)) return;
+        final s = segments[idx];
+        final prof =
+            _characterProfiles[s.speaker.trim().toLowerCase()] ??
                 _characterProfiles['narrator'];
-        final spd = (firstSeg.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
+        final spd = (s.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
             .clamp(0.78, 1.32);
-        prefetchedWav = _synthesizeKokoroWav(
-          text: firstSeg.text,
-          sid: firstProfile?.kokoroSid ?? _narratorKokoroSid,
+        wavQueue[idx] = _synthesizeKokoroWav(
+          text: s.text,
+          sid: prof?.kokoroSid ?? _narratorKokoroSid,
           speed: spd,
         );
+      }
+
+      // Prime first 3 chunks into the background worker immediately
+      if (useKokoro) {
+        for (int k = 0; k < 3 && k < segments.length; k++) {
+          scheduleChunk(k);
+        }
       }
 
       for (int sIdx = 0; sIdx < segments.length; sIdx++) {
@@ -1685,27 +1764,18 @@ class StudioTtsService {
         final isNarrator = spkKey == 'narrator' || profile == null;
 
         bool playedWithKokoro = false;
-        if (prefetchedWav != null) {
-          final wavPath = await prefetchedWav;
+        final pending = wavQueue.remove(sIdx);
+        if (pending != null) {
+          final wavPath = await pending;
           if (token != _sessionToken) {
             await _deleteTempFile(wavPath);
             return false;
           }
-          if (sIdx + 1 < segments.length && wavPath != null && useKokoro) {
-            final nextSeg = segments[sIdx + 1];
-            final nextProfile =
-                _characterProfiles[nextSeg.speaker.trim().toLowerCase()] ??
-                    _characterProfiles['narrator'];
-            final nextSpd =
-                (nextSeg.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
-                    .clamp(0.78, 1.32);
-            prefetchedWav = _synthesizeKokoroWav(
-              text: nextSeg.text,
-              sid: nextProfile?.kokoroSid ?? _narratorKokoroSid,
-              speed: nextSpd,
-            );
-          } else {
-            prefetchedWav = null;
+          // Keep 3 chunks queued ahead in the worker
+          if (useKokoro && wavPath != null) {
+            scheduleChunk(sIdx + 1);
+            scheduleChunk(sIdx + 2);
+            scheduleChunk(sIdx + 3);
           }
 
           if (wavPath != null) {
@@ -1750,7 +1820,7 @@ class StudioTtsService {
 
         if (token != _sessionToken) return false;
         final pauseMs = playedWithKokoro
-            ? (seg.emotion.pauseMs * 0.45).round().clamp(60, 210)
+            ? (seg.emotion.pauseMs * 0.35).round().clamp(50, 170)
             : seg.emotion.pauseMs;
         await Future.delayed(Duration(milliseconds: pauseMs));
       }
@@ -1773,7 +1843,7 @@ class StudioTtsService {
       Future<List<TtsVoiceSegment>>? pendingNext = analyzeWindow(
         windows[0],
         rollingContext,
-        timeout: const Duration(milliseconds: 2600),
+        timeout: const Duration(milliseconds: 1800),
       );
 
       final allDirectedForCache = <TtsVoiceSegment>[];

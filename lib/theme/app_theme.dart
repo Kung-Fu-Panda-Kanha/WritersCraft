@@ -166,7 +166,7 @@ class StudioPreferences {
     List<String>? shioriMemories,
     this.shioriChatCount = 0,
     this.shioriVoiceEnabled = true,
-    this.shioriVoiceEngine = 'google',
+    this.shioriVoiceEngine = 'kokoro',
     this.shioriKokoroSid = 39,
     this.narratorKokoroSid = 26,
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
@@ -306,7 +306,7 @@ class StudioPreferences {
           .toList(),
       shioriChatCount: ((json['shioriChatCount'] as num?)?.toInt() ?? 0).clamp(0, 1000000),
       shioriVoiceEnabled: json['shioriVoiceEnabled'] != false,
-      shioriVoiceEngine: (json['shioriVoiceEngine'] as String?) ?? 'google',
+      shioriVoiceEngine: (json['shioriVoiceEngine'] as String?) ?? 'kokoro',
       shioriKokoroSid: ((json['shioriKokoroSid'] as num?)?.toInt() ?? 39).clamp(0, 52),
       narratorKokoroSid: ((json['narratorKokoroSid'] as num?)?.toInt() ?? 26).clamp(0, 52),
     );

@@ -85,7 +85,7 @@ void _kokoroWorkerMain(_KokoroWorkerInit init) {
           dataDir: '$dir/espeak-ng-data',
           lexicon: lexicons,
         ),
-        numThreads: Platform.numberOfProcessors.clamp(2, 4),
+        numThreads: 2,
         debug: false,
         provider: 'cpu',
       ),
@@ -164,11 +164,7 @@ class KokoroVoiceService {
 
   static const List<KokoroVoicePreset> shioriPresets = [
     KokoroVoicePreset(39, 'jf_nezumi', 'Nezumi (JP)', 'Japanese teen · cute & light'),
-    KokoroVoicePreset(37, 'jf_alpha', 'Alpha (JP)', 'Japanese teen · bright & clear'),
-    KokoroVoicePreset(38, 'jf_gongitsune', 'Gongitsune (JP)', 'Japanese teen · soft'),
-    KokoroVoicePreset(40, 'jf_tebukuro', 'Tebukuro (JP)', 'Japanese teen · gentle'),
-    KokoroVoicePreset(10, 'af_sky', 'Sky (EN)', 'Youthful English · airy'),
-    KokoroVoicePreset(3, 'af_heart', 'Heart (EN)', 'Warm expressive English'),
+    KokoroVoicePreset(10, 'af_sky', 'Sky (Youthful)', 'Youthful airy English'),
   ];
 
   static const List<KokoroVoicePreset> narratorPresets = [

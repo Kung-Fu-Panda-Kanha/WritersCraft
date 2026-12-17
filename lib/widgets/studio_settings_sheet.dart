@@ -199,7 +199,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
             children: [
                         // Section 1: Appearance & Customization
-                        const _SectionHeader(title: 'APPEARANCE & STUDIO'),
+                        const _SectionHeader(title: 'APPEARANCE & STUDIO', accent: Color(0xFF818CF8)),
                         _SettingsCard(
                           children: [
                             _SettingsSwitchRow(
@@ -218,7 +218,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               subtitle:
                                   'Themes, accent colors, wallpapers, fonts & app icon',
                               onTap: () {
-                                Navigator.pop(context);
                                 CustomizeStudioSheet.show(context, appState);
                               },
                             ),
@@ -260,7 +259,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                         const SizedBox(height: 18),
 
                         // Section 2: Cloud & Backups
-                        const _SectionHeader(title: 'CLOUD & PORTABLE BACKUPS'),
+                        const _SectionHeader(title: 'CLOUD & PORTABLE BACKUPS', accent: Color(0xFF10B981)),
                         _SettingsCard(
                           children: [
                             _SettingsNavRow(
@@ -273,7 +272,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               trailingBadge: driveLabel,
                               trailingBadgeColor: driveColor,
                               onTap: () {
-                                Navigator.pop(context);
                                 CloudAccountSheet.show(context, appState);
                               },
                             ),
@@ -321,7 +319,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                   trashCount > 0 ? '$trashCount' : null,
                               trailingBadgeColor: cs.primary,
                               onTap: () {
-                                Navigator.pop(context);
                                 TrashSheet.show(context, appState);
                               },
                             ),
@@ -330,7 +327,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                         const SizedBox(height: 18),
 
                         // Section 3: Author, Shiori & Security
-                        const _SectionHeader(title: 'AUTHOR, SHIORI & PRIVACY'),
+                        const _SectionHeader(title: 'AUTHOR, SHIORI & PRIVACY', accent: Color(0xFFF472B6)),
                         _SettingsCard(
                           children: [
                             _SettingsNavRow(
@@ -339,7 +336,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               subtitle:
                                   'Pen name: ${prefs.authorName} · Avatar & bio',
                               onTap: () {
-                                Navigator.pop(context);
                                 AuthorProfileSheet.show(context, appState);
                               },
                             ),
@@ -405,6 +401,71 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             ),
                             const Divider(height: 1, indent: 52),
                             _SettingsNavRow(
+                              icon: Icons.cloud_queue_rounded,
+                              title: 'Google Cloud TTS Key (Chirp 3 Leda)',
+                              subtitle: prefs.cloudTtsApiKey.isEmpty
+                                  ? 'Optional · 900k chars/mo hard safety cap (\$0 free tier)'
+                                  : 'Key saved · ${(appState.cloudTtsCharsThisMonth / 1000).toStringAsFixed(1)}k / 900k chars used this month',
+                              trailingBadge: prefs.cloudTtsApiKey.isNotEmpty ? 'SET' : null,
+                              trailingBadgeColor: const Color(0xFF10B981),
+                              onTap: () {
+                                final ctrl = TextEditingController(text: prefs.cloudTtsApiKey);
+                                showDialog<void>(
+                                  context: context,
+                                  builder: (dCtx) => AlertDialog(
+                                    title: const Text('Google Cloud TTS Key'),
+                                    content: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Uses en-US-Chirp3-HD-Leda (1M chars/mo free). App hard-stops at 900k chars/mo and falls back to Kokoro Offline. Also set a 30k/day quota cap in Google Cloud Console.',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        TextField(
+                                          controller: ctrl,
+                                          obscureText: true,
+                                          decoration: const InputDecoration(
+                                            hintText: 'AIza...',
+                                            labelText: 'Cloud Text-to-Speech API Key',
+                                            border: OutlineInputBorder(),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    actions: [
+                                      if (prefs.cloudTtsApiKey.isNotEmpty)
+                                        TextButton(
+                                          onPressed: () {
+                                            appState.updatePreferences(cloudTtsApiKey: '');
+                                            appState.syncCloudTtsIntoEngine();
+                                            Navigator.pop(dCtx);
+                                          },
+                                          child: Text('Clear', style: TextStyle(color: cs.error)),
+                                        ),
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dCtx),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () {
+                                          appState.updatePreferences(
+                                            cloudTtsApiKey: ctrl.text.trim(),
+                                            shioriVoiceEngine: ctrl.text.trim().isNotEmpty ? 'google' : prefs.shioriVoiceEngine,
+                                          );
+                                          appState.syncCloudTtsIntoEngine();
+                                          Navigator.pop(dCtx);
+                                        },
+                                        child: const Text('Save'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                            const Divider(height: 1, indent: 52),
+                            _SettingsNavRow(
                               icon: Icons.graphic_eq_rounded,
                               title: 'Test Shiori Voice',
                               subtitle: prefs.shioriVoiceEngine == 'google'
@@ -422,6 +483,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                     duration: Duration(seconds: 2),
                                   ),
                                 );
+                                appState.syncCloudTtsIntoEngine();
                                 final result = await appState.tts.testShioriVoice(
                                   apiKey: prefs.geminiApiKey,
                                   shioriEngine: prefs.shioriVoiceEngine,
@@ -556,7 +618,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                   : 'NEW',
                               trailingBadgeColor: cs.primary,
                               onTap: () {
-                                Navigator.pop(context);
                                 ShioriMemorySheet.show(context, appState);
                               },
                             ),
@@ -575,7 +636,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                   ? const Color(0xFF10B981)
                                   : Colors.grey,
                               onTap: () {
-                                Navigator.pop(context);
                                 PinLockOverlay.showPinSetupDialog(
                                   context,
                                   appState,
@@ -587,7 +647,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                         const SizedBox(height: 18),
 
                         // Section 4: Tools & Extras (all studio extras kept accessible)
-                        const _SectionHeader(title: 'TOOLS & EXTRAS'),
+                        const _SectionHeader(title: 'TOOLS & EXTRAS', accent: Color(0xFFF59E0B)),
                         _SettingsCard(
                           children: [
                             _SettingsNavRow(
@@ -622,7 +682,7 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                         const SizedBox(height: 18),
 
                         // Section 4: Updates & About
-                        const _SectionHeader(title: 'APP & UPDATES'),
+                        const _SectionHeader(title: 'APP & UPDATES', accent: Color(0xFF38BDF8)),
                         _SettingsCard(
                           children: [
                             _SettingsNavRow(
@@ -647,7 +707,6 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                               title: "About Writer's Craft™",
                               subtitle: 'Crafted by Panda · Links & credits',
                               onTap: () {
-                                Navigator.pop(context);
                                 AboutCreatorSheet.show(context, appState);
                               },
                             ),
@@ -757,21 +816,36 @@ class _WritingHeatmapCard extends StatelessWidget {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
-  const _SectionHeader({required this.title});
+  final Color? accent;
+  const _SectionHeader({required this.title, this.accent});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final dotColor = accent ?? cs.primary;
     return Padding(
-      padding: const EdgeInsets.only(left: 6, bottom: 8),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.9,
-          color: cs.onSurface.withOpacity(0.55),
-        ),
+      padding: const EdgeInsets.only(left: 6, bottom: 9),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 11.2,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.95,
+              color: dotColor.withOpacity(0.92),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -784,13 +858,30 @@ class _SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withOpacity(0.22),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.25)),
+        color: isDark
+            ? cs.surfaceContainerHigh.withOpacity(0.55)
+            : cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: cs.outlineVariant.withOpacity(isDark ? 0.34 : 0.48),
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
-      child: Column(children: children),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Column(children: children),
+      ),
     );
   }
 }
@@ -824,7 +915,18 @@ class _SettingsNavRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: cs.primary),
+            Builder(builder: (_) {
+              final c = trailingBadgeColor ?? _iconAccentFor(icon, cs.primary);
+              return Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: c.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: c),
+              );
+            }),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -909,7 +1011,18 @@ class _SettingsSwitchRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: cs.primary),
+          Builder(builder: (_) {
+            final c = _iconAccentFor(icon, cs.primary);
+            return Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: c.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: c),
+            );
+          }),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -983,4 +1096,16 @@ class _StatCell extends StatelessWidget {
       ),
     );
   }
+}
+
+Color _iconAccentFor(IconData icon, Color fallback) {
+  const palette = <Color>[
+    Color(0xFF818CF8), // Indigo
+    Color(0xFF10B981), // Emerald
+    Color(0xFF38BDF8), // Sky
+    Color(0xFFF472B6), // Rose
+    Color(0xFFF59E0B), // Amber
+    Color(0xFFA78BFA), // Violet
+  ];
+  return palette[icon.codePoint.abs() % palette.length];
 }

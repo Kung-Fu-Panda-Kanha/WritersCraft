@@ -63,6 +63,29 @@ class AppState extends ChangeNotifier {
   bool get focusMode => _focusMode;
   bool get showInspector => _showInspector;
   StudioPreferences get prefs => _prefs;
+
+  String get currentCloudTtsMonthKey {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  int get cloudTtsCharsThisMonth {
+    if (_prefs.cloudTtsUsageMonthKey != currentCloudTtsMonthKey) return 0;
+    return _prefs.cloudTtsCharsUsedMonth;
+  }
+
+  void syncCloudTtsIntoEngine() {
+    tts.setCloudTtsConfig(
+      apiKey: _prefs.cloudTtsApiKey,
+      charsUsed: _prefs.cloudTtsCharsUsedMonth,
+      monthKey: _prefs.cloudTtsUsageMonthKey,
+      onCharsConsumed: (newTotal, monthKey) {
+        _prefs.cloudTtsCharsUsedMonth = newTotal;
+        _prefs.cloudTtsUsageMonthKey = monthKey;
+        _scheduleSave();
+      },
+    );
+  }
   List<TrashItem> get trashItems => _prefs.trashItems;
   AppThemePreset get themePreset => _prefs.themePreset;
 
@@ -452,6 +475,9 @@ class AppState extends ChangeNotifier {
     String? shioriVoiceEngine,
     int? shioriKokoroSid,
     int? narratorKokoroSid,
+    String? cloudTtsApiKey,
+    int? cloudTtsCharsUsedMonth,
+    String? cloudTtsUsageMonthKey,
   }) {
     if (themePreset != null) _prefs.themePreset = themePreset;
     if (accentColorValue != null) _prefs.accentColorValue = accentColorValue;
@@ -515,6 +541,12 @@ class AppState extends ChangeNotifier {
       _prefs.narratorKokoroSid = narratorKokoroSid;
       tts.setNarratorKokoroSid(narratorKokoroSid);
     }
+    if (cloudTtsApiKey != null) {
+      _prefs.cloudTtsApiKey = cloudTtsApiKey.trim();
+      tts.setCloudTtsConfig(apiKey: _prefs.cloudTtsApiKey, charsUsed: _prefs.cloudTtsCharsUsedMonth, monthKey: _prefs.cloudTtsUsageMonthKey);
+    }
+    if (cloudTtsCharsUsedMonth != null) _prefs.cloudTtsCharsUsedMonth = cloudTtsCharsUsedMonth;
+    if (cloudTtsUsageMonthKey != null) _prefs.cloudTtsUsageMonthKey = cloudTtsUsageMonthKey;
     _storage.savePreferences(_prefs);
     notifyListeners();
   }

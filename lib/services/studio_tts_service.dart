@@ -275,6 +275,123 @@ class StudioTtsService {
   String? _preferredLanguage;
   String? _activeBookId;
   final Map<int, List<TtsVoiceSegment>> _pageAnalysisCache = {};
+
+  // Google Cloud Text-to-Speech Chirp 3: HD (en-US-Chirp3-HD-Leda)
+  // Hard app-side safety stop at 900,000 chars/month (100k below Google's 1M free tier).
+  static const int maxCloudTtsCharsPerMonth = 900000;
+  String _cloudTtsApiKey = '';
+  int _cloudTtsCharsUsedMonth = 0;
+  String _cloudTtsUsageMonthKey = '';
+  void Function(int newTotal, String monthKey)? _onCloudCharsConsumed;
+
+  static String _currentMonthKey() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  void setCloudTtsConfig({
+    required String apiKey,
+    required int charsUsed,
+    required String monthKey,
+    void Function(int newTotal, String monthKey)? onCharsConsumed,
+  }) {
+    _cloudTtsApiKey = apiKey.trim();
+    final cur = _currentMonthKey();
+    if (monthKey == cur) {
+      _cloudTtsUsageMonthKey = cur;
+      _cloudTtsCharsUsedMonth = charsUsed;
+    } else {
+      _cloudTtsUsageMonthKey = cur;
+      _cloudTtsCharsUsedMonth = 0;
+    }
+    if (onCharsConsumed != null) _onCloudCharsConsumed = onCharsConsumed;
+  }
+
+  int get cloudTtsCharsUsedThisMonth {
+    if (_cloudTtsUsageMonthKey != _currentMonthKey()) return 0;
+    return _cloudTtsCharsUsedMonth;
+  }
+
+  bool get hasCloudTtsKey => _cloudTtsApiKey.isNotEmpty;
+
+  bool get isCloudTtsUnderSafeCap =>
+      cloudTtsCharsUsedThisMonth < maxCloudTtsCharsPerMonth;
+
+  Future<String?> _tryCloudChirp3LedaWav({
+    required String cleanText,
+    required String styleDirection,
+  }) async {
+    final key = _cloudTtsApiKey.trim();
+    if (key.isEmpty || cleanText.isEmpty) return null;
+    final cur = _currentMonthKey();
+    if (_cloudTtsUsageMonthKey != cur) {
+      _cloudTtsUsageMonthKey = cur;
+      _cloudTtsCharsUsedMonth = 0;
+    }
+    if (_cloudTtsCharsUsedMonth + cleanText.length > maxCloudTtsCharsPerMonth) {
+      lastStudioDiagnostic =
+          'Monthly free safety cap reached (900k chars) — switched to Kokoro Offline';
+      return null;
+    }
+
+    // Check shared 30 MB persistent Leda cache first (0 chars billed!)
+    final cacheTag = 'chirp3_leda|$styleDirection';
+    final cached = await _lookupCachedLedaWav(cleanText, cacheTag);
+    if (cached != null) return cached;
+
+    final low = styleDirection.toLowerCase();
+    double rate = 1.03;
+    if (low.contains('excited') || low.contains('happy') || low.contains('cheering')) {
+      rate = 1.08;
+    } else if (low.contains('whisper') || low.contains('shy') || low.contains('sad') || low.contains('tender')) {
+      rate = 0.96;
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final uri = Uri.parse(
+        'https://texttospeech.googleapis.com/v1/text:synthesize?key=${Uri.encodeQueryComponent(key)}',
+      );
+      final req = await client.postUrl(uri);
+      req.headers.set('Content-Type', 'application/json; charset=utf-8');
+      req.add(utf8.encode(jsonEncode({
+        'input': {'text': cleanText},
+        'voice': {
+          'languageCode': 'en-US',
+          'name': 'en-US-Chirp3-HD-Leda',
+        },
+        'audioConfig': {
+          'audioEncoding': 'LINEAR16',
+          'sampleRateHertz': 24000,
+          'speakingRate': rate,
+        },
+      })));
+      final resp = await req.close().timeout(const Duration(seconds: 12));
+      final body = await utf8.decoder.bind(resp).join();
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(body);
+        final audioB64 = decoded is Map ? decoded['audioContent'] : null;
+        if (audioB64 is String && audioB64.isNotEmpty) {
+          final bytes = base64Decode(audioB64);
+          final wav = await _writeTempWav(bytes);
+          if (wav != null) {
+            _cloudTtsCharsUsedMonth += cleanText.length;
+            _onCloudCharsConsumed?.call(_cloudTtsCharsUsedMonth, cur);
+            lastStudioDiagnostic = null;
+            return await _storeCachedLedaWav(wav, cleanText, cacheTag);
+          }
+        }
+      } else {
+        lastStudioDiagnostic = 'Cloud Chirp3 HTTP ${resp.statusCode}';
+      }
+      return null;
+    } catch (e) {
+      lastStudioDiagnostic = 'Cloud Chirp3 error: $e';
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
   int _preferredGoogleRoute = 0;
   DateTime? _googleCooldownUntil;
   String? lastStudioDiagnostic;
@@ -765,7 +882,16 @@ class StudioTtsService {
   }) async {
     final cleanText = _sanitizeForSpeech(text);
     if (cleanText.isEmpty) return null;
-    // Serve locally cached Leda clip immediately (0 API calls, works offline & during 429 cooldown)
+    // 1. Prefer Google Cloud Chirp 3: HD (1M chars/mo free, hard-stopped at 900k)
+    if (_cloudTtsApiKey.isNotEmpty) {
+      final chirpWav = await _tryCloudChirp3LedaWav(
+        cleanText: cleanText,
+        styleDirection: styleDirection,
+      );
+      if (chirpWav != null) return chirpWav;
+      if (!isCloudTtsUnderSafeCap) return null;
+    }
+    // 2. Serve locally cached Gemini Leda clip immediately (0 API calls, works offline & during 429 cooldown)
     final cached = await _lookupCachedLedaWav(cleanText, styleDirection);
     if (cached != null) return cached;
     if (!_canUseGoogleTts(apiKey)) return null;
@@ -833,6 +959,7 @@ class StudioTtsService {
     required int token,
     double volume = 1.0,
     double playbackRate = 1.0,
+    VoidCallback? onPlaybackStart,
   }) async {
     if (token != _sessionToken) {
       await _deleteTempFile(wavPath);
@@ -858,6 +985,7 @@ class StudioTtsService {
       await _studioPlayer.setReleaseMode(ReleaseMode.stop);
       await _studioPlayer.setVolume(volume.clamp(0.5, 1.0));
       await _studioPlayer.play(DeviceFileSource(wavPath, mimeType: 'audio/wav'));
+      onPlaybackStart?.call();
 
       final clampedRate = playbackRate.clamp(0.75, 1.35);
       if ((clampedRate - 1.0).abs() > 0.04) {
@@ -925,6 +1053,31 @@ class StudioTtsService {
 
     // Default: Google Studio TTS (Leda)
     final key = apiKey.trim();
+    if (hasCloudTtsKey) {
+      if (!isCloudTtsUnderSafeCap) {
+        return 'Monthly free safety cap reached (900k chars). Using Kokoro Offline until next month.';
+      }
+      await stop();
+      final token = ++_sessionToken;
+      shioriSpeakingNotifier.value = true;
+      try {
+        final wavPath = await _tryCloudChirp3LedaWav(
+          cleanText: sample,
+          styleDirection: _shioriStyleForMood('happy'),
+        );
+        if (wavPath != null) {
+          final ok = await _playWavFile(wavPath: wavPath, token: token);
+          if (ok) {
+            final usedK = (cloudTtsCharsUsedThisMonth / 1000).toStringAsFixed(1);
+            return 'Google Cloud Chirp 3: HD (Leda) active! ($usedK / 900k chars this month)';
+          }
+          return 'Chirp 3 audio downloaded, but playback failed.';
+        }
+        return lastStudioDiagnostic ?? 'Cloud Chirp 3 TTS failed — check your API key.';
+      } finally {
+        if (token == _sessionToken) shioriSpeakingNotifier.value = false;
+      }
+    }
     if (key.isEmpty) {
       await speakAsShiori(
         text: sample,
@@ -1171,7 +1324,14 @@ class StudioTtsService {
     String apiKey = '',
     String shioriEngine = 'google',
     int shioriKokoroSid = 39,
+    VoidCallback? onPlaybackStart,
   }) async {
+    bool notifiedStart = false;
+    void fireStartOnce() {
+      if (notifiedStart) return;
+      notifiedStart = true;
+      onPlaybackStart?.call();
+    }
     final cleaned = _sanitizeForSpeech(text);
     if (cleaned.isEmpty) return;
 
@@ -1181,7 +1341,7 @@ class StudioTtsService {
 
     try {
       // 1. Google Studio TTS (Leda) when selected and API key available
-      if (shioriEngine == 'google' && _canUseGoogleTts(apiKey)) {
+      if (shioriEngine == 'google' && ((hasCloudTtsKey && isCloudTtsUnderSafeCap) || _canUseGoogleTts(apiKey))) {
         final googleChunks = _splitIntoBreathChunks(cleaned, maxChars: 340);
         if (googleChunks.isNotEmpty) {
           final style = _shioriStyleForMood(moodTag);
@@ -1208,7 +1368,7 @@ class StudioTtsService {
               pendingWav = null;
             }
             if (wavPath != null) {
-              final ok = await _playWavFile(wavPath: wavPath, token: token);
+              final ok = await _playWavFile(wavPath: wavPath, token: token, onPlaybackStart: fireStartOnce);
               if (ok) {
                 playedAny = true;
                 if (token != _sessionToken) return;
@@ -1251,7 +1411,7 @@ class StudioTtsService {
               pendingWav = null;
             }
             if (wavPath != null) {
-              final ok = await _playWavFile(wavPath: wavPath, token: token);
+              final ok = await _playWavFile(wavPath: wavPath, token: token, onPlaybackStart: fireStartOnce);
               if (ok) {
                 playedAny = true;
                 if (token != _sessionToken) return;
@@ -1321,6 +1481,7 @@ class StudioTtsService {
         final completer = Completer<void>();
         _utteranceCompleter = completer;
         try {
+          fireStartOnce();
           await _tts.speak(chunk);
           await completer.future.timeout(
             Duration(seconds: (chunk.length ~/ 5).clamp(6, 45)),

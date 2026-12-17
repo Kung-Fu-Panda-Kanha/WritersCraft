@@ -531,6 +531,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       vsync: this,
       duration: const Duration(milliseconds: 4750),
     )..repeat();
+    unawaited(widget.appState.tts.kokoro.warmUp());
     _autoMoodTimer = Timer.periodic(
       const Duration(milliseconds: 5200),
       (_) {
@@ -563,9 +564,63 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     super.dispose();
   }
 
-  void _speakLineIfEnabled(String text, ShioriExpression exp, {bool force = false}) {
-    if (!force && !widget.appState.prefs.shioriVoiceEnabled) return;
-    widget.appState.tts.speakAsShiori(text: text, moodTag: _rawMoodTag.isNotEmpty ? _rawMoodTag : exp.name, apiKey: widget.appState.prefs.geminiApiKey, shioriEngine: widget.appState.prefs.shioriVoiceEngine, shioriKokoroSid: widget.appState.prefs.shioriKokoroSid);
+  void _speakLineIfEnabled(
+    String text,
+    ShioriExpression exp, {
+    bool force = false,
+    VoidCallback? onPlaybackStart,
+  }) {
+    if (!force && !widget.appState.prefs.shioriVoiceEnabled) {
+      onPlaybackStart?.call();
+      return;
+    }
+    widget.appState.syncCloudTtsIntoEngine();
+    widget.appState.tts.speakAsShiori(
+      text: text,
+      moodTag: _rawMoodTag.isNotEmpty ? _rawMoodTag : exp.name,
+      apiKey: widget.appState.prefs.geminiApiKey,
+      shioriEngine: widget.appState.prefs.shioriVoiceEngine,
+      shioriKokoroSid: widget.appState.prefs.shioriKokoroSid,
+      onPlaybackStart: onPlaybackStart,
+    );
+  }
+
+  /// Reveals Shiori's text reply & expression at the exact instant her voice
+  /// starts speaking (with a 3.5s safety timer so text always appears if audio fails).
+  void _syncReplyWithVoice({
+    required String reply,
+    required ShioriExpression exp,
+    bool canInsert = false,
+    bool? isCritique,
+    String? learnedNote,
+    bool updateLearnedNote = false,
+  }) {
+    void applyState() {
+      if (!mounted) return;
+      setState(() {
+        _thinking = false;
+        _expression = exp;
+        _shioriReply = reply;
+        _canInsertReply = canInsert;
+        if (isCritique != null) _isCritiqueReply = isCritique;
+        if (updateLearnedNote) _lastLearnedNote = learnedNote;
+      });
+    }
+
+    if (!widget.appState.prefs.shioriVoiceEnabled) {
+      applyState();
+      return;
+    }
+    bool revealed = false;
+    Timer? safetyTimer;
+    void revealOnce() {
+      if (revealed || !mounted) return;
+      revealed = true;
+      safetyTimer?.cancel();
+      applyState();
+    }
+    safetyTimer = Timer(const Duration(milliseconds: 3500), revealOnce);
+    _speakLineIfEnabled(reply, exp, onPlaybackStart: revealOnce);
   }
 
   Future<void> _listenToVoice() async {
@@ -591,13 +646,30 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     _lastInteract = DateTime.now();
     final nextIdx = (_momentIdx + 1) % _characterMoments.length;
     final moment = _characterMoments[nextIdx];
-    setState(() {
-      _shioriReply = null;
-      _canInsertReply = false;
-      _momentIdx = nextIdx;
-      _expression = moment.expression;
-    });
-    _speakLineIfEnabled(moment.line, moment.expression);
+    if (!widget.appState.prefs.shioriVoiceEnabled) {
+      setState(() {
+        _shioriReply = null;
+        _canInsertReply = false;
+        _momentIdx = nextIdx;
+        _expression = moment.expression;
+      });
+      return;
+    }
+    bool tapRevealed = false;
+    Timer? tapTimer;
+    void revealTap() {
+      if (tapRevealed || !mounted) return;
+      tapRevealed = true;
+      tapTimer?.cancel();
+      setState(() {
+        _shioriReply = null;
+        _canInsertReply = false;
+        _momentIdx = nextIdx;
+        _expression = moment.expression;
+      });
+    }
+    tapTimer = Timer(const Duration(milliseconds: 3000), revealTap);
+    _speakLineIfEnabled(moment.line, moment.expression, onPlaybackStart: revealTap);
   }
 
   /// Parses hidden `[MOOD:...]` and optional `[LEARN:...]` adaptive memory tags.
@@ -889,14 +961,14 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     if (!_hasApiKey) {
       widget.appState.incrementShioriChatCount();
       final (exp, reply) = _buildLocalHonestCritique(novel, node);
-      setState(() {
-        _expression = exp;
-        _shioriReply = reply;
-        _canInsertReply = false;
-        _isCritiqueReply = true;
-        _lastLearnedNote = null;
-      });
-      _speakLineIfEnabled(reply, exp);
+      _syncReplyWithVoice(
+        reply: reply,
+        exp: exp,
+        canInsert: false,
+        isCritique: true,
+        learnedNote: null,
+        updateLearnedNote: true,
+      );
       return;
     }
 
@@ -962,15 +1034,14 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       _history.add(_ShioriTurn('shiori', cleanReply));
       _lastInteract = DateTime.now();
 
-      setState(() {
-        _thinking = false;
-        _expression = exp;
-        _shioriReply = cleanReply;
-        _lastLearnedNote = learnedNote;
-        _canInsertReply = false;
-        _isCritiqueReply = true;
-      });
-      _speakLineIfEnabled(cleanReply, exp);
+      _syncReplyWithVoice(
+        reply: cleanReply,
+        exp: exp,
+        canInsert: false,
+        isCritique: true,
+        learnedNote: learnedNote,
+        updateLearnedNote: true,
+      );
     } catch (_) {
       if (!mounted) return;
       final (exp, fallback) = _buildLocalHonestCritique(novel, node);
@@ -1010,13 +1081,13 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
     if (!_hasApiKey) {
       widget.appState.incrementShioriChatCount();
       final (exp, reply) = _localCharacterReply(msg);
-      setState(() {
-        _expression = exp;
-        _shioriReply = reply;
-        _canInsertReply = false;
-        _lastLearnedNote = null;
-      });
-      _speakLineIfEnabled(reply, exp);
+      _syncReplyWithVoice(
+        reply: reply,
+        exp: exp,
+        canInsert: false,
+        learnedNote: null,
+        updateLearnedNote: true,
+      );
       return;
     }
 
@@ -1112,14 +1183,13 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       _history.add(_ShioriTurn('shiori', cleanReply));
       _lastInteract = DateTime.now();
 
-      setState(() {
-        _thinking = false;
-        _expression = exp;
-        _shioriReply = cleanReply;
-        _lastLearnedNote = learnedNote;
-        _canInsertReply = isDraftingAction || _activeNode != null;
-      });
-      _speakLineIfEnabled(cleanReply, exp);
+      _syncReplyWithVoice(
+        reply: cleanReply,
+        exp: exp,
+        canInsert: isDraftingAction || _activeNode != null,
+        learnedNote: learnedNote,
+        updateLearnedNote: true,
+      );
     } catch (_) {
       if (!mounted) return;
       setState(() {

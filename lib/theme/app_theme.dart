@@ -113,6 +113,9 @@ class StudioPreferences {
   String shioriVoiceEngine;
   int shioriKokoroSid;
   int narratorKokoroSid;
+  String cloudTtsApiKey;
+  int cloudTtsCharsUsedMonth;
+  String cloudTtsUsageMonthKey;
 
   StudioPreferences({
     this.themePreset = AppThemePreset.obsidian,
@@ -169,6 +172,9 @@ class StudioPreferences {
     this.shioriVoiceEngine = 'kokoro',
     this.shioriKokoroSid = 39,
     this.narratorKokoroSid = 26,
+    this.cloudTtsApiKey = '',
+    this.cloudTtsCharsUsedMonth = 0,
+    this.cloudTtsUsageMonthKey = '',
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
         customSlashCommands = customSlashCommands ?? [],
         soundtracks = soundtracks ?? <SoundtrackItem>[],
@@ -230,6 +236,9 @@ class StudioPreferences {
         'shioriVoiceEngine': shioriVoiceEngine,
         'shioriKokoroSid': shioriKokoroSid,
         'narratorKokoroSid': narratorKokoroSid,
+        'cloudTtsApiKey': cloudTtsApiKey,
+        'cloudTtsCharsUsedMonth': cloudTtsCharsUsedMonth,
+        'cloudTtsUsageMonthKey': cloudTtsUsageMonthKey,
       };
 
   factory StudioPreferences.fromJson(Map<String, dynamic> json) {
@@ -309,6 +318,9 @@ class StudioPreferences {
       shioriVoiceEngine: (json['shioriVoiceEngine'] as String?) ?? 'kokoro',
       shioriKokoroSid: ((json['shioriKokoroSid'] as num?)?.toInt() ?? 39).clamp(0, 52),
       narratorKokoroSid: ((json['narratorKokoroSid'] as num?)?.toInt() ?? 26).clamp(0, 52),
+      cloudTtsApiKey: (json['cloudTtsApiKey'] as String?) ?? '',
+      cloudTtsCharsUsedMonth: ((json['cloudTtsCharsUsedMonth'] as num?)?.toInt() ?? 0).clamp(0, 2000000),
+      cloudTtsUsageMonthKey: (json['cloudTtsUsageMonthKey'] as String?) ?? '',
     );
   }
 }

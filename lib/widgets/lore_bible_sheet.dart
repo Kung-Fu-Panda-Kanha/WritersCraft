@@ -163,7 +163,7 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
                             DropdownMenuItem<int?>(value: 10, child: Text('Sky · Cloud Kore (Youth F)', overflow: TextOverflow.ellipsis)),
                             DropdownMenuItem<int?>(value: 39, child: Text('Nezumi JP · Cloud Leda', overflow: TextOverflow.ellipsis)),
                           ],
-                          onChanged: (v) => setDlgState(() => selectedVoiceSid = v),
+                          onChanged: (v) => setDlg(() => selectedVoiceSid = v),
                         ),
                       ),
                       const SizedBox(width: 6),

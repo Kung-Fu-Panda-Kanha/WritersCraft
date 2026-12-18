@@ -320,6 +320,7 @@ class StudioTtsService {
   Future<String?> _tryCloudChirp3LedaWav({
     required String cleanText,
     required String styleDirection,
+    String voiceName = 'en-US-Chirp3-HD-Leda',
   }) async {
     final key = _cloudTtsApiKey.trim();
     if (key.isEmpty || cleanText.isEmpty) return null;
@@ -335,7 +336,7 @@ class StudioTtsService {
     }
 
     // Check shared 30 MB persistent Leda cache first (0 chars billed!)
-    final cacheTag = 'chirp3_leda|$styleDirection';
+    final cacheTag = 'chirp3_$voiceName|$styleDirection';
     final cached = await _lookupCachedLedaWav(cleanText, cacheTag);
     if (cached != null) return cached;
 
@@ -358,7 +359,7 @@ class StudioTtsService {
         'input': {'text': cleanText},
         'voice': {
           'languageCode': 'en-US',
-          'name': 'en-US-Chirp3-HD-Leda',
+          'name': voiceName,
         },
         'audioConfig': {
           'audioEncoding': 'LINEAR16',
@@ -401,6 +402,8 @@ class StudioTtsService {
   StreamSubscription<void>? _studioCompleteSub;
   StreamSubscription<PlayerState>? _studioStateSub;
   bool _studioEverStartedPlaying = false;
+  VoidCallback? _pendingPlaybackStart;
+  final Map<String, int> _loreVoiceOverrides = {};
 
   List<DeviceVoiceOption> get availableVoices => _voices;
   String? get pinnedNarratorVoice => _pinnedNarratorVoice;
@@ -415,6 +418,7 @@ class StudioTtsService {
   }
 
   void _completeStudioPlayback() {
+    _pendingPlaybackStart = null;
     final c = _studioCompleter;
     _studioCompleter = null;
     if (c != null && !c.isCompleted) {
@@ -428,18 +432,280 @@ class StudioTtsService {
     _tts.setErrorHandler((_) => _completeUtterance());
 
     _studioPlayer.setReleaseMode(ReleaseMode.stop);
+    try {
+      unawaited(_studioPlayer.setAudioContext(AudioContext(
+        android: const AudioContextAndroid(
+          isSpeakerphoneOn: false,
+          stayAwake: true,
+          contentType: AndroidContentType.speech,
+          usageType: AndroidUsageType.media,
+          audioFocus: AndroidAudioFocus.gain,
+        ),
+      )));
+    } catch (_) {}
     _studioCompleteSub = _studioPlayer.onPlayerComplete.listen((_) {
       _completeStudioPlayback();
     });
     _studioStateSub = _studioPlayer.onPlayerStateChanged.listen((st) {
       if (st == PlayerState.playing) {
         _studioEverStartedPlaying = true;
+        final cb = _pendingPlaybackStart;
+        _pendingPlaybackStart = null;
+        cb?.call();
       } else if (_studioEverStartedPlaying &&
           (st == PlayerState.stopped || st == PlayerState.completed)) {
         _completeStudioPlayback();
       }
     });
     unawaited(kokoro.refreshStatus());
+  }
+
+  /// Maps every Character Sketch Kokoro voice SID to a distinct Google Cloud
+  /// Chirp 3: HD voice so character assignments work across both engines.
+  static String cloudVoiceForKokoroSid(int sid) {
+    switch (sid) {
+      case 26:
+        return 'en-US-Chirp3-HD-Orus';
+      case 16:
+        return 'en-US-Chirp3-HD-Charon';
+      case 18:
+        return 'en-US-Chirp3-HD-Puck';
+      case 17:
+        return 'en-US-Chirp3-HD-Fenrir';
+      case 21:
+        return 'en-US-Chirp3-HD-Aoede';
+      case 10:
+        return 'en-US-Chirp3-HD-Kore';
+      case 39:
+        return 'en-US-Chirp3-HD-Leda';
+      default:
+        return 'en-US-Chirp3-HD-Orus';
+    }
+  }
+
+  /// 1-tap voice audition for Character Sketch / Lore Bible entries.
+  Future<String> previewCharacterVoice({
+    required int? kokoroSid,
+    required String characterName,
+    String appVoiceEngine = 'kokoro',
+  }) async {
+    await stop();
+    final token = ++_sessionToken;
+    final sid = kokoroSid ?? _narratorKokoroSid;
+    final name = characterName.trim().isEmpty ? 'this character' : characterName.trim();
+    final sample = 'Hello, I am $name. Ready for the next chapter.';
+
+    final useCloud = appVoiceEngine == 'google' &&
+        hasCloudTtsKey &&
+        _cloudTtsCharsUsedMonth < maxCloudTtsCharsPerMonth;
+    if (useCloud) {
+      final vName = cloudVoiceForKokoroSid(sid);
+      final wav = await _tryCloudChirp3LedaWav(
+        cleanText: sample,
+        styleDirection: 'neutral',
+        voiceName: vName,
+      );
+      if (wav != null && token == _sessionToken) {
+        final ok = await _playWavFile(wavPath: wav, token: token, volume: 1.0);
+        if (ok) return 'Previewed $vName (Google Cloud)';
+      }
+    }
+
+    if (!kokoro.isInstalled) await kokoro.refreshStatus();
+    if (kokoro.isInstalled) {
+      final wav = await _synthesizeKokoroWav(text: sample, sid: sid, speed: 1.0);
+      if (wav != null && token == _sessionToken) {
+        final ok = await _playWavFile(wavPath: wav, token: token, volume: 1.0);
+        if (ok) {
+          return 'Previewed ${KokoroVoiceService.speakerLabelForSid(sid)} (Kokoro)';
+        }
+      }
+    }
+
+    return 'Download Kokoro pack or add a Cloud TTS key in Settings to preview.';
+  }
+
+  /// Synthesizes a chapter/page with full narrator + character voices and
+  /// stitches all WAV chunks into a single playable audiobook `.wav` file.
+  Future<String?> exportChapterAudiobook({
+    required String text,
+    required NovelProject novel,
+    required StoryNode? node,
+    required String apiKey,
+    String preferredModel = '',
+    int narratorKokoroSid = 26,
+    String appVoiceEngine = 'kokoro',
+    bool aiSpeakerDetectionEnabled = true,
+    void Function(int done, int total, String status)? onProgress,
+  }) async {
+    final cleaned = text.replaceAll(inlineImageTokenRegex, '').trim();
+    if (cleaned.isEmpty) return null;
+
+    setNarratorKokoroSid(narratorKokoroSid);
+    if (!kokoro.isInstalled) await kokoro.refreshStatus();
+
+    final useCloudGoogle = appVoiceEngine == 'google' &&
+        hasCloudTtsKey &&
+        _cloudTtsCharsUsedMonth < maxCloudTtsCharsPerMonth;
+    final useKokoro = !useCloudGoogle && kokoro.isInstalled;
+    if (!useCloudGoogle && !useKokoro) return null;
+
+    _loreVoiceOverrides.clear();
+    for (final entry in novel.loreEntries) {
+      if (entry.category == 'Character' && entry.kokoroVoiceSid != null) {
+        final key = entry.name.trim().toLowerCase();
+        if (key.isNotEmpty) {
+          _loreVoiceOverrides[key] = entry.kokoroVoiceSid!;
+          final firstWord = key.split(RegExp(r'\s+')).first;
+          if (firstWord.length >= 3) {
+            _loreVoiceOverrides.putIfAbsent(firstWord, () => entry.kokoroVoiceSid!);
+          }
+        }
+      }
+    }
+
+    onProgress?.call(0, 1, 'Analyzing speakers...');
+    List<TtsVoiceSegment> rawSegs = [];
+    if (aiSpeakerDetectionEnabled && apiKey.trim().isNotEmpty) {
+      try {
+        final effectiveNode = node ??
+            StoryNode(
+              id: 'export_${novel.id}',
+              title: novel.title,
+              type: NodeType.unit,
+              plainText: cleaned,
+            );
+        rawSegs = await CraftAiService.directVoiceDrama(
+          apiKey: apiKey,
+          novel: novel,
+          node: effectiveNode,
+          passage: cleaned,
+          preferredModel: preferredModel,
+          speakerOnly: useKokoro,
+          timeout: const Duration(seconds: 8),
+        );
+      } catch (_) {}
+    }
+    if (rawSegs.isEmpty) {
+      rawSegs = parseOfflineExpressive(cleaned);
+    }
+    _assignVoices(rawSegs, preserveExistingCast: true);
+    final segments = useKokoro ? _expandForFastKokoro(rawSegs) : rawSegs;
+    if (segments.isEmpty) return null;
+
+    final pcmChunks = <Uint8List>[];
+    int sampleRate = 24000;
+    int numChannels = 1;
+    int bitsPerSample = 16;
+    bool gotFmt = false;
+
+    for (int i = 0; i < segments.length; i++) {
+      final seg = segments[i];
+      onProgress?.call(i, segments.length, 'Rendering ${i + 1}/${segments.length} (${seg.speaker})...');
+      final prof = _characterProfiles[seg.speaker.trim().toLowerCase()] ??
+          _characterProfiles['narrator'];
+      final sid = prof?.kokoroSid ?? _narratorKokoroSid;
+
+      String? wavPath;
+      if (useCloudGoogle) {
+        final vName = cloudVoiceForKokoroSid(sid);
+        wavPath = await _tryCloudChirp3LedaWav(
+          cleanText: _sanitizeForSpeech(seg.text),
+          styleDirection: seg.emotion.name,
+          voiceName: vName,
+        );
+      } else {
+        final spd = (1.0 + _baseRateOffset * 1.3).clamp(0.84, 1.36);
+        wavPath = await _synthesizeKokoroWav(
+          text: seg.text,
+          sid: sid,
+          speed: spd,
+        );
+      }
+      if (wavPath == null) continue;
+
+      try {
+        final bytes = await File(wavPath).readAsBytes();
+        if (bytes.length > 44 &&
+            bytes[0] == 0x52 &&
+            bytes[1] == 0x49 &&
+            bytes[2] == 0x46 &&
+            bytes[3] == 0x46) {
+          final bd = ByteData.sublistView(bytes);
+          int offset = 12;
+          while (offset + 8 <= bytes.length) {
+            final id = String.fromCharCodes(bytes.sublist(offset, offset + 4));
+            final size = bd.getUint32(offset + 4, Endian.little);
+            final dataStart = offset + 8;
+            final dataEnd = (dataStart + size).clamp(dataStart, bytes.length);
+            if (id == 'fmt ' && size >= 16 && !gotFmt) {
+              numChannels = bd.getUint16(dataStart + 2, Endian.little);
+              sampleRate = bd.getUint32(dataStart + 4, Endian.little);
+              bitsPerSample = bd.getUint16(dataStart + 14, Endian.little);
+              gotFmt = true;
+            } else if (id == 'data' && dataEnd > dataStart) {
+              pcmChunks.add(bytes.sublist(dataStart, dataEnd));
+              // Add ~100ms silence between segments
+              final bytesPerSample = (bitsPerSample ~/ 8).clamp(1, 4);
+              final silenceLen =
+                  ((sampleRate * numChannels * bytesPerSample) * 0.10).round();
+              pcmChunks.add(Uint8List(silenceLen));
+            }
+            offset = dataStart + size + (size.isOdd ? 1 : 0);
+          }
+        }
+      } catch (_) {} finally {
+        await _deleteTempFile(wavPath);
+      }
+    }
+
+    if (pcmChunks.isEmpty) return null;
+
+    int totalDataBytes = 0;
+    for (final c in pcmChunks) {
+      totalDataBytes += c.length;
+    }
+
+    final header = ByteData(44);
+    final out = BytesBuilder(copy: false);
+    // RIFF header
+    out.add(ascii.encode('RIFF'));
+    header.setUint32(4, 36 + totalDataBytes, Endian.little);
+    out.add(header.buffer.asUint8List(4, 4));
+    out.add(ascii.encode('WAVE'));
+    // fmt chunk
+    out.add(ascii.encode('fmt '));
+    final fmt = ByteData(20);
+    fmt.setUint32(0, 16, Endian.little);
+    fmt.setUint16(4, 1, Endian.little); // PCM
+    fmt.setUint16(6, numChannels, Endian.little);
+    fmt.setUint32(8, sampleRate, Endian.little);
+    final byteRate = sampleRate * numChannels * (bitsPerSample ~/ 8);
+    fmt.setUint32(12, byteRate, Endian.little);
+    fmt.setUint16(16, numChannels * (bitsPerSample ~/ 8), Endian.little);
+    fmt.setUint16(18, bitsPerSample, Endian.little);
+    out.add(fmt.buffer.asUint8List());
+    // data chunk
+    out.add(ascii.encode('data'));
+    final dataSz = ByteData(4)..setUint32(0, totalDataBytes, Endian.little);
+    out.add(dataSz.buffer.asUint8List());
+    for (final c in pcmChunks) {
+      out.add(c);
+    }
+
+    final baseDir = await getApplicationDocumentsDirectory();
+    final exportDir = Directory('${baseDir.path}/WritersCraft_Audiobooks');
+    if (!exportDir.existsSync()) exportDir.createSync(recursive: true);
+    final rawTitle = (node?.title.trim().isNotEmpty == true ? node!.title : novel.title)
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    final safeName = rawTitle.isEmpty ? 'chapter_audio' : rawTitle;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final outFile = File('${exportDir.path}/${safeName}_$stamp.wav');
+    await outFile.writeAsBytes(out.toBytes(), flush: true);
+    onProgress?.call(segments.length, segments.length, 'Saved audiobook!');
+    return outFile.path;
   }
 
   void setNarratorKokoroSid(int sid) {
@@ -984,8 +1250,8 @@ class StudioTtsService {
       await _studioPlayer.stop();
       await _studioPlayer.setReleaseMode(ReleaseMode.stop);
       await _studioPlayer.setVolume(volume.clamp(0.5, 1.0));
+      _pendingPlaybackStart = onPlaybackStart;
       await _studioPlayer.play(DeviceFileSource(wavPath, mimeType: 'audio/wav'));
-      onPlaybackStart?.call();
 
       final clampedRate = playbackRate.clamp(0.75, 1.35);
       if ((clampedRate - 1.0).abs() > 0.04) {
@@ -1781,6 +2047,8 @@ class StudioTtsService {
     String preferredModel = '',
     String? languageCode,
     int? narratorKokoroSid,
+    String appVoiceEngine = 'kokoro',
+    bool aiSpeakerDetectionEnabled = true,
     VoidCallback? onPageFinished,
   }) async {
     final cleaned = text.replaceAll(inlineImageTokenRegex, '').trim();
@@ -1803,12 +2071,29 @@ class StudioTtsService {
     }
     if (token != _sessionToken) return;
 
-    final useKokoro = kokoro.isInstalled;
+    final useCloudGoogle = appVoiceEngine == 'google' &&
+        hasCloudTtsKey &&
+        _cloudTtsCharsUsedMonth < maxCloudTtsCharsPerMonth;
+    final useKokoro = !useCloudGoogle && kokoro.isInstalled;
     if (useKokoro && !kokoro.isWorkerReady) {
-      // Boot ONNX worker concurrently while Window 0 emotion analysis runs!
+      // Boot ONNX worker concurrently while Window 0 speaker tagging runs!
       unawaited(kokoro.warmUp());
     }
 
+    _loreVoiceOverrides.clear();
+    for (final entry in novel.loreEntries) {
+      if (entry.category == 'Character' && entry.kokoroVoiceSid != null) {
+        final key = entry.name.trim().toLowerCase();
+        if (key.isNotEmpty) {
+          _loreVoiceOverrides[key] = entry.kokoroVoiceSid!;
+          // Also map first name for short dialogue tags (e.g. "Aarav" -> "Aarav Sen")
+          final firstWord = key.split(RegExp(r'\s+')).first;
+          if (firstWord.length >= 3) {
+            _loreVoiceOverrides.putIfAbsent(firstWord, () => entry.kokoroVoiceSid!);
+          }
+        }
+      }
+    }
     final sameBook = _activeBookId == novel.id;
     _activeBookId = novel.id;
     if (!sameBook) {
@@ -1834,7 +2119,7 @@ class StudioTtsService {
           plainText: cleaned,
         );
 
-    final hasApiKey = apiKey.trim().isNotEmpty;
+    final hasApiKey = aiSpeakerDetectionEnabled && apiKey.trim().isNotEmpty;
     final pageCacheKey = Object.hash(novel.id, cleaned);
     final cachedPageSegments = _pageAnalysisCache[pageCacheKey];
 
@@ -1858,6 +2143,7 @@ class StudioTtsService {
             previousContext: prevCtx,
             existingCast: existingCastMap,
             timeout: timeout,
+            speakerOnly: useKokoro,
           );
           if (directed.isNotEmpty) return directed;
         } catch (_) {}
@@ -1872,14 +2158,22 @@ class StudioTtsService {
       isLiveContextMode: true,
       isAnalyzingNext: cachedPageSegments == null,
       isKokoroVoice: useKokoro,
-      currentSpeaker: useKokoro ? 'Kokoro Voice AI' : 'Live Voice AI',
-      currentVoiceBadge: useKokoro ? 'Kokoro Offline Cast' : 'Reading Page Context',
-      currentEmotion: TtsEmotion.warm,
+      currentSpeaker: useCloudGoogle
+          ? 'Google Cloud TTS'
+          : (useKokoro ? 'Kokoro Voice AI' : 'Live Voice AI'),
+      currentVoiceBadge: useCloudGoogle
+          ? 'Chirp 3: HD Cast'
+          : (useKokoro ? 'Kokoro Offline Cast' : 'Reading Page Context'),
+      currentEmotion: TtsEmotion.neutral,
       statusMessage: cachedPageSegments != null
           ? 'Instant replay ready...'
-          : (useKokoro
-              ? 'Directing scene emotions & warming Kokoro...'
-              : 'Directing scene emotions...'),
+          : (useCloudGoogle
+              ? 'Preparing Google Cloud TTS...'
+              : (useKokoro
+                  ? (hasApiKey
+                      ? 'Tagging speakers & warming Kokoro...'
+                      : 'Warming Kokoro offline...')
+                  : 'Preparing voices...')),
     );
 
     // Helper to play a list of segments with a 3-chunk rolling Kokoro lookahead
@@ -1894,14 +2188,33 @@ class StudioTtsService {
       if (segments.isEmpty) return true;
 
       final Map<int, Future<String?>> wavQueue = {};
+      String cloudVoiceFor(TtsVoiceSegment s, CharacterVoiceProfile? prof) {
+        final isNarr = s.speaker.trim().toLowerCase() == 'narrator' || prof == null;
+        if (isNarr) return cloudVoiceForKokoroSid(_narratorKokoroSid);
+        if (prof.kokoroSid != null) return cloudVoiceForKokoroSid(prof.kokoroSid!);
+        if (prof.gender == CharacterGender.female) return 'en-US-Chirp3-HD-Aoede';
+        if (prof.gender == CharacterGender.male) return 'en-US-Chirp3-HD-Charon';
+        return 'en-US-Chirp3-HD-Orus';
+      }
+
       void scheduleChunk(int idx) {
-        if (!useKokoro || idx >= segments.length || wavQueue.containsKey(idx)) return;
+        if (idx >= segments.length || wavQueue.containsKey(idx)) return;
         final s = segments[idx];
         final prof =
             _characterProfiles[s.speaker.trim().toLowerCase()] ??
                 _characterProfiles['narrator'];
-        final spd = (s.emotion.kokoroSpeedFactor + _baseRateOffset * 1.3)
-            .clamp(0.78, 1.32);
+        if (useCloudGoogle) {
+          final vName = cloudVoiceFor(s, prof);
+          wavQueue[idx] = _tryCloudChirp3LedaWav(
+            cleanText: _sanitizeForSpeech(s.text),
+            styleDirection: s.emotion.name,
+            voiceName: vName,
+          );
+          return;
+        }
+        if (!useKokoro) return;
+        // Steady, snappy speed on Kokoro (no emotion-driven speed swings)
+        final spd = (1.0 + _baseRateOffset * 1.3).clamp(0.84, 1.36);
         wavQueue[idx] = _synthesizeKokoroWav(
           text: s.text,
           sid: prof?.kokoroSid ?? _narratorKokoroSid,
@@ -1909,9 +2222,13 @@ class StudioTtsService {
         );
       }
 
-      // Prime first 3 chunks into the background worker immediately
+      // Prime first chunks into the background worker immediately
       if (useKokoro) {
         for (int k = 0; k < 3 && k < segments.length; k++) {
+          scheduleChunk(k);
+        }
+      } else if (useCloudGoogle) {
+        for (int k = 0; k < 2 && k < segments.length; k++) {
           scheduleChunk(k);
         }
       }
@@ -1932,34 +2249,39 @@ class StudioTtsService {
             await _deleteTempFile(wavPath);
             return false;
           }
-          // Keep 3 chunks queued ahead in the worker
+          // Keep chunks queued ahead
           if (useKokoro && wavPath != null) {
             scheduleChunk(sIdx + 1);
             scheduleChunk(sIdx + 2);
             scheduleChunk(sIdx + 3);
+          } else if (useCloudGoogle && wavPath != null) {
+            scheduleChunk(sIdx + 1);
+            scheduleChunk(sIdx + 2);
           }
 
           if (wavPath != null) {
             final sid = profile?.kokoroSid ?? _narratorKokoroSid;
-            final vLabel = KokoroVoiceService.speakerLabelForSid(sid);
+            final vLabel = useCloudGoogle
+                ? 'Google Chirp 3 HD'
+                : KokoroVoiceService.speakerLabelForSid(sid);
             stateNotifier.value = TtsPlaybackState(
               isPlaying: true,
               isPreparing: false,
               aiMultiVoiceEnabled: true,
               isLiveContextMode: true,
               isAnalyzingNext: hasNextWindow,
-              isKokoroVoice: true,
+              isKokoroVoice: useKokoro,
               currentIndex: windowDisplayIndex,
               totalSegments: totalDisplayCount,
               currentSpeaker: seg.speaker,
               currentVoiceBadge: '${profile?.badgeLabel ?? "Constant Narrator"} · $vLabel',
-              currentEmotion: seg.emotion,
+              currentEmotion: useKokoro ? TtsEmotion.neutral : seg.emotion,
               currentSnippet: _sanitizeForSpeech(seg.text),
             );
             playedWithKokoro = await _playWavFile(
               wavPath: wavPath,
               token: token,
-              volume: seg.emotion.volume,
+              volume: useKokoro ? 1.0 : seg.emotion.volume,
             );
           }
         }
@@ -1980,9 +2302,9 @@ class StudioTtsService {
         }
 
         if (token != _sessionToken) return false;
-        final pauseMs = playedWithKokoro
-            ? (seg.emotion.pauseMs * 0.35).round().clamp(50, 170)
-            : seg.emotion.pauseMs;
+        final pauseMs = (playedWithKokoro && useKokoro)
+            ? 60
+            : (playedWithKokoro ? 90 : seg.emotion.pauseMs);
         await Future.delayed(Duration(milliseconds: pauseMs));
       }
       return true;
@@ -2108,7 +2430,22 @@ class StudioTtsService {
 
     for (final seg in segments) {
       final key = seg.speaker.trim().toLowerCase();
-      if (key.isEmpty || key == 'narrator' || _characterProfiles.containsKey(key)) {
+      if (key.isEmpty || key == 'narrator') continue;
+      if (_characterProfiles.containsKey(key)) {
+        final overrideSid = _loreVoiceOverrides[key] ??
+            _loreVoiceOverrides[key.split(RegExp(r'\s+')).first];
+        final existingProf = _characterProfiles[key]!;
+        if (overrideSid != null && existingProf.kokoroSid != overrideSid) {
+          _characterProfiles[key] = CharacterVoiceProfile(
+            speaker: existingProf.speaker,
+            gender: existingProf.gender,
+            ageGroup: existingProf.ageGroup,
+            voice: existingProf.voice,
+            kokoroSid: overrideSid,
+            basePitch: existingProf.basePitch,
+            rateDelta: existingProf.rateDelta,
+          );
+        }
         continue;
       }
       final castSlot = nextIdx++;
@@ -2124,11 +2461,14 @@ class StudioTtsService {
         chosen = narratorVoice;
       }
 
-      final kokoroSid = _pickKokoroSidForCharacter(
-        gender: seg.gender,
-        ageGroup: seg.ageGroup,
-        castIndex: castSlot,
-      );
+      final overrideSid = _loreVoiceOverrides[key] ??
+          _loreVoiceOverrides[key.split(RegExp(r'\s+')).first];
+      final kokoroSid = overrideSid ??
+          _pickKokoroSidForCharacter(
+            gender: seg.gender,
+            ageGroup: seg.ageGroup,
+            castIndex: castSlot,
+          );
 
       double pitch;
       double rateDelta;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/novel_models.dart';
+import '../services/kokoro_voice_service.dart';
 import '../state/app_state.dart';
 
 /// Persisted Per-Novel Character & Lore Bible (Characters, Places, Factions, Items).
@@ -38,6 +39,7 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
     final traitsCtrl = TextEditingController(text: existing?.traits ?? '');
     final storyCtrl = TextEditingController(text: existing?.backstory ?? '');
     String? portraitPath = existing?.portraitPath;
+    int? selectedVoiceSid = existing?.kokoroVoiceSid;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -135,6 +137,58 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
                     isDense: true,
                   ),
                 ),
+                if (category == 'Character') ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int?>(
+                          value: selectedVoiceSid,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Character Voice (Kokoro & Cloud)',
+                            prefixIcon: Icon(Icons.record_voice_over_rounded, size: 18),
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem<int?>(value: null, child: Text('Auto (Match Gender/Age)', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 26, child: Text('George UK · Cloud Orus', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 16, child: Text('Michael US · Cloud Charon', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 18, child: Text('Puck · Cloud Puck (Youth M)', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 17, child: Text('Onyx · Cloud Fenrir (Deep M)', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 21, child: Text('Emma · Cloud Aoede (Warm F)', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 10, child: Text('Sky · Cloud Kore (Youth F)', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem<int?>(value: 39, child: Text('Nezumi JP · Cloud Leda', overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) => setDlgState(() => selectedVoiceSid = v),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        tooltip: 'Preview Voice',
+                        icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                        onPressed: () async {
+                          final msg = await widget.appState.tts.previewCharacterVoice(
+                            kokoroSid: selectedVoiceSid,
+                            characterName: nameCtrl.text.trim(),
+                            appVoiceEngine: widget.appState.prefs.appVoiceEngine,
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(msg),
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -174,6 +228,7 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
             traits: traitsCtrl.text.trim(),
             backstory: storyCtrl.text.trim(),
             portraitPath: portraitPath,
+            kokoroVoiceSid: category == 'Character' ? selectedVoiceSid : null,
           ),
         );
       } else {
@@ -183,7 +238,8 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
           ..role = roleCtrl.text.trim()
           ..traits = traitsCtrl.text.trim()
           ..backstory = storyCtrl.text.trim()
-          ..portraitPath = portraitPath;
+          ..portraitPath = portraitPath
+          ..kokoroVoiceSid = category == 'Character' ? selectedVoiceSid : null;
         widget.appState.saveLoreUpdate(novel);
       }
       if (mounted) setState(() {});
@@ -296,15 +352,37 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
                       final entry = filtered[i];
                       final hasPic = entry.portraitPath != null &&
                           File(entry.portraitPath!).existsSync();
+                      final Color catAccent;
+                      switch (entry.category) {
+                        case 'Character':
+                          catAccent = const Color(0xFF6366F1);
+                          break;
+                        case 'Location':
+                          catAccent = const Color(0xFF10B981);
+                          break;
+                        case 'Faction':
+                          catAccent = const Color(0xFFF59E0B);
+                          break;
+                        case 'Magic / Tech':
+                          catAccent = const Color(0xFFA855F7);
+                          break;
+                        case 'Item':
+                          catAccent = const Color(0xFF06B6D4);
+                          break;
+                        default:
+                          catAccent = const Color(0xFFF43F5E);
+                      }
                       return Material(
-                        color: cs.onSurface.withOpacity(0.04),
+                        color: catAccent.withOpacity(0.05),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: Theme.of(context).dividerColor),
+                          side: BorderSide(color: catAccent.withOpacity(0.24)),
                         ),
                         child: ListTile(
                           onTap: () => _openEditorDialog(novel, existing: entry),
                           leading: CircleAvatar(
+                            backgroundColor: catAccent.withOpacity(0.16),
+                            foregroundColor: catAccent,
                             backgroundImage: hasPic
                                 ? ResizeImage(
                                     FileImage(File(entry.portraitPath!)),
@@ -317,7 +395,7 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
                                     entry.name.isEmpty
                                         ? '?'
                                         : entry.name[0].toUpperCase(),
-                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                    style: const TextStyle(fontWeight: FontWeight.w800),
                                   ),
                           ),
                           title: Row(
@@ -331,12 +409,37 @@ class _LoreBibleSheetState extends State<LoreBibleSheet> {
                                   ),
                                 ),
                               ),
-                              Text(
-                                entry.category.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: cs.primary,
+                              if (entry.category == 'Character' && entry.kokoroVoiceSid != null) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(right: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: catAccent.withOpacity(0.14),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    KokoroVoiceService.speakerLabelForSid(entry.kokoroVoiceSid!),
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: catAccent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: catAccent.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  entry.category.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    color: catAccent,
+                                  ),
                                 ),
                               ),
                             ],

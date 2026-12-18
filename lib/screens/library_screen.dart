@@ -1310,13 +1310,20 @@ class _InteractiveNovelCardState extends State<_InteractiveNovelCard> {
         duration: const Duration(milliseconds: 180),
         decoration: BoxDecoration(
           color: baseCard,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: _hovered
                 ? formatAccent
-                : dividerColor,
-            width: _hovered ? 1.5 : 1,
+                : formatAccent.withOpacity(isDark ? 0.24 : 0.18),
+            width: _hovered ? 1.6 : 1.1,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: formatAccent.withOpacity(_hovered ? 0.16 : (isDark ? 0.08 : 0.06)),
+              blurRadius: _hovered ? 16 : 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

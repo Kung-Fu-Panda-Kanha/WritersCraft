@@ -341,6 +341,57 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                             ),
                             const Divider(height: 1, indent: 52),
                             _SettingsSwitchRow(
+                              icon: Icons.psychology_outlined,
+                              title: 'AI Speaker Detection',
+                              subtitle: prefs.aiSpeakerDetectionEnabled
+                                  ? 'AI identifies dialogue speakers for Character Sketch voices'
+                                  : 'Off · Instant offline reading (no AI wait)',
+                              value: prefs.aiSpeakerDetectionEnabled,
+                              onChanged: (v) {
+                                appState.updatePreferences(aiSpeakerDetectionEnabled: v);
+                              },
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'App-Wide Voice Engine',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Theme.of(context).colorScheme.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final opt in const [
+                                        ('kokoro', 'Kokoro Offline (Free)'),
+                                        ('google', 'Google Cloud TTS'),
+                                      ])
+                                        ChoiceChip(
+                                          label: Text(
+                                            opt.$2,
+                                            style: const TextStyle(fontSize: 11.5),
+                                          ),
+                                          selected: prefs.appVoiceEngine == opt.$1,
+                                          onSelected: (_) {
+                                            appState.updatePreferences(
+                                              appVoiceEngine: opt.$1,
+                                              shioriVoiceEngine: opt.$1,
+                                            );
+                                          },
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _SettingsSwitchRow(
                               icon: Icons.record_voice_over_outlined,
                               title: 'Shiori Voice Replies',
                               subtitle: prefs.shioriVoiceEngine == 'google'
@@ -438,7 +489,10 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                       if (prefs.cloudTtsApiKey.isNotEmpty)
                                         TextButton(
                                           onPressed: () {
-                                            appState.updatePreferences(cloudTtsApiKey: '');
+                                            appState.updatePreferences(
+                                              cloudTtsApiKey: '',
+                                              appVoiceEngine: 'kokoro',
+                                            );
                                             appState.syncCloudTtsIntoEngine();
                                             Navigator.pop(dCtx);
                                           },
@@ -450,9 +504,11 @@ class _StudioSettingsSheetState extends State<StudioSettingsSheet> {
                                       ),
                                       FilledButton(
                                         onPressed: () {
+                                          final savedKey = ctrl.text.trim();
                                           appState.updatePreferences(
-                                            cloudTtsApiKey: ctrl.text.trim(),
-                                            shioriVoiceEngine: ctrl.text.trim().isNotEmpty ? 'google' : prefs.shioriVoiceEngine,
+                                            cloudTtsApiKey: savedKey,
+                                            appVoiceEngine: savedKey.isNotEmpty ? 'google' : 'kokoro',
+                                            shioriVoiceEngine: savedKey.isNotEmpty ? 'google' : prefs.shioriVoiceEngine,
                                           );
                                           appState.syncCloudTtsIntoEngine();
                                           Navigator.pop(dCtx);

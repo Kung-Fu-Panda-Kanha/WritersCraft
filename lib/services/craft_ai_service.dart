@@ -1128,6 +1128,7 @@ $tail''';
     String previousContext = '',
     Map<String, String> existingCast = const {},
     Duration timeout = const Duration(milliseconds: 4500),
+    bool speakerOnly = false,
   }) async {
     final cleanKey = apiKey.trim();
     if (cleanKey.isEmpty || passage.trim().isEmpty) return [];
@@ -1158,7 +1159,21 @@ $tail''';
       numberedLines.writeln('[$i|$kind] ${u.text}');
     }
 
-    final prompt = '''
+    final prompt = speakerOnly
+        ? '''
+Speaker Attributor for "${novel.title}" ("${node.title}").
+${loreNames.isNotEmpty ? 'Characters: $loreNames\n' : ''}${castSummary.isNotEmpty ? 'Established cast (keep identical gender/age): $castSummary\n' : ''}$prevSnippet
+Tag EVERY numbered unit [0..${baseUnits.length - 1}] below. Do NOT repeat or echo the text.
+Rules:
+- Keep "Narrator" for all [i|N] narration/tags (gender="n", age="a").
+- For [i|D] dialogue, identify the exact speaking character name, gender (f|m|n), and age (c=child|y=young|a=adult|e=elder).
+
+Return STRICTLY a compact JSON array of [index,"Speaker","f|m|n","c|y|a|e"]:
+[[0,"Narrator","n","a"],[1,"Elder Rowan","m","e"]]
+
+--- UNITS ---
+${numberedLines.toString().trim()}'''
+        : '''
 Real-Time Voice & Emotion Director for "${novel.title}" ("${node.title}").
 ${loreNames.isNotEmpty ? 'Characters: $loreNames\n' : ''}${castSummary.isNotEmpty ? 'Established cast (keep identical gender/age): $castSummary\n' : ''}$prevSnippet
 Tag EVERY numbered unit [0..${baseUnits.length - 1}] below. Do NOT repeat or echo the text.
@@ -1210,7 +1225,7 @@ ${numberedLines.toString().trim()}''';
     bool appliedAny = false;
 
     for (final item in list) {
-      if (item is List && item.length >= 5) {
+      if (item is List && item.length >= 4) {
         final idx = item[0] is int
             ? item[0] as int
             : int.tryParse(item[0].toString()) ?? -1;
@@ -1223,7 +1238,9 @@ ${numberedLines.toString().trim()}''';
         final ageGroup = isNarr
             ? CharacterAgeGroup.adult
             : parseCompactAge(item[3].toString());
-        final emotion = TtsEmotion.fromTag(item[4].toString());
+        final emotion = item.length >= 5
+            ? TtsEmotion.fromTag(item[4].toString())
+            : TtsEmotion.neutral;
         tagged[idx] = TtsVoiceSegment(
           speaker: isNarr ? 'Narrator' : speaker,
           gender: gender,

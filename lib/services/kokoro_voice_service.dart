@@ -462,7 +462,7 @@ class KokoroVoiceService {
         id: ++_reqId,
         text: text.trim(),
         sid: sid.clamp(0, 52),
-        speed: speed.clamp(0.75, 1.35),
+        speed: (speed * 1.12).clamp(0.88, 1.42),
         wavPath: wavPath,
         replyPort: replyPort.sendPort,
       ));

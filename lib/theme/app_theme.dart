@@ -116,6 +116,8 @@ class StudioPreferences {
   String cloudTtsApiKey;
   int cloudTtsCharsUsedMonth;
   String cloudTtsUsageMonthKey;
+  String appVoiceEngine;
+  bool aiSpeakerDetectionEnabled;
 
   StudioPreferences({
     this.themePreset = AppThemePreset.obsidian,
@@ -175,6 +177,8 @@ class StudioPreferences {
     this.cloudTtsApiKey = '',
     this.cloudTtsCharsUsedMonth = 0,
     this.cloudTtsUsageMonthKey = '',
+    this.appVoiceEngine = 'kokoro',
+    this.aiSpeakerDetectionEnabled = true,
   })  : accentColorValue = accentColorValue ?? themePreset.defaultAccentHex,
         customSlashCommands = customSlashCommands ?? [],
         soundtracks = soundtracks ?? <SoundtrackItem>[],
@@ -239,6 +243,8 @@ class StudioPreferences {
         'cloudTtsApiKey': cloudTtsApiKey,
         'cloudTtsCharsUsedMonth': cloudTtsCharsUsedMonth,
         'cloudTtsUsageMonthKey': cloudTtsUsageMonthKey,
+        'appVoiceEngine': appVoiceEngine,
+        'aiSpeakerDetectionEnabled': aiSpeakerDetectionEnabled,
       };
 
   factory StudioPreferences.fromJson(Map<String, dynamic> json) {
@@ -321,6 +327,8 @@ class StudioPreferences {
       cloudTtsApiKey: (json['cloudTtsApiKey'] as String?) ?? '',
       cloudTtsCharsUsedMonth: ((json['cloudTtsCharsUsedMonth'] as num?)?.toInt() ?? 0).clamp(0, 2000000),
       cloudTtsUsageMonthKey: (json['cloudTtsUsageMonthKey'] as String?) ?? '',
+      appVoiceEngine: (json['appVoiceEngine'] as String?) ?? 'kokoro',
+      aiSpeakerDetectionEnabled: json['aiSpeakerDetectionEnabled'] != false,
     );
   }
 }

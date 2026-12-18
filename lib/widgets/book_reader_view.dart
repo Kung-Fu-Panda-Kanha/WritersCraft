@@ -73,6 +73,9 @@ class _BookReaderViewState extends State<BookReaderView> {
   final Map<String, TextSpan> _spanCache = {};
   double _ttsRate = 0.48;
   String _ttsLang = 'auto';
+  int? _sleepTimerMinutes; // null=off, 15, 30, -1=end of page
+  Timer? _sleepTimer;
+  bool _exportingAudio = false;
 
   @override
   void initState() {
@@ -87,6 +90,7 @@ class _BookReaderViewState extends State<BookReaderView> {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
     if (_liveReadActive) {
       widget.appState.tts.stop();
     }
@@ -94,7 +98,96 @@ class _BookReaderViewState extends State<BookReaderView> {
     super.dispose();
   }
 
+  void _cycleSleepTimer() {
+    _sleepTimer?.cancel();
+    int? next;
+    if (_sleepTimerMinutes == null) {
+      next = 15;
+    } else if (_sleepTimerMinutes == 15) {
+      next = 30;
+    } else if (_sleepTimerMinutes == 30) {
+      next = -1;
+    } else {
+      next = null;
+    }
+    setState(() => _sleepTimerMinutes = next);
+    if (next != null && next > 0) {
+      _sleepTimer = Timer(Duration(minutes: next), () {
+        if (mounted && _liveReadActive) {
+          _stopSpeech();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Sleep timer ended — paused reading.')),
+          );
+        }
+      });
+    }
+  }
+
+  void _cycleQuickSpeed() {
+    const presets = [0.40, 0.48, 0.56, 0.64];
+    int idx = 0;
+    for (int i = 0; i < presets.length; i++) {
+      if ((_ttsRate - presets[i]).abs() < 0.04) {
+        idx = (i + 1) % presets.length;
+        break;
+      }
+    }
+    setState(() => _ttsRate = presets[idx]);
+    widget.appState.tts.setBaseRateOffset(_ttsRate - 0.48);
+  }
+
+  String _speedDisplayLabel() {
+    if (_ttsRate <= 0.42) return '0.85x';
+    if (_ttsRate <= 0.51) return '1.0x';
+    if (_ttsRate <= 0.59) return '1.15x';
+    return '1.3x';
+  }
+
+  Future<void> _exportCurrentPageAudiobook(
+    NovelProject novel,
+    _BookPageEntry entry,
+  ) async {
+    if (_exportingAudio) return;
+    final speakText = _extractPageSpeechText(novel, entry);
+    if (speakText.isEmpty) return;
+    setState(() => _exportingAudio = true);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Exporting chapter audiobook (.wav)...'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+    try {
+      final path = await widget.appState.tts.exportChapterAudiobook(
+        text: speakText,
+        novel: novel,
+        node: entry.node,
+        apiKey: widget.appState.prefs.geminiApiKey,
+        preferredModel: widget.appState.prefs.preferredAiModel,
+        narratorKokoroSid: widget.appState.prefs.narratorKokoroSid,
+        appVoiceEngine: widget.appState.prefs.appVoiceEngine,
+        aiSpeakerDetectionEnabled: widget.appState.prefs.aiSpeakerDetectionEnabled,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            path != null
+                ? 'Audiobook saved: $path'
+                : 'Download Kokoro pack or set a Google Cloud TTS key first.',
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exportingAudio = false);
+    }
+  }
+
   Future<void> _stopSpeech() async {
+    _sleepTimer?.cancel();
     _liveReadActive = false;
     _isAutoAdvancing = false;
     await widget.appState.tts.stop();
@@ -150,8 +243,17 @@ class _BookReaderViewState extends State<BookReaderView> {
       preferredModel: widget.appState.prefs.preferredAiModel,
       languageCode: _ttsLang == 'auto' ? null : _ttsLang,
       narratorKokoroSid: widget.appState.prefs.narratorKokoroSid,
+      appVoiceEngine: widget.appState.prefs.appVoiceEngine,
+      aiSpeakerDetectionEnabled: widget.appState.prefs.aiSpeakerDetectionEnabled,
       onPageFinished: () {
         if (!mounted || !_liveReadActive) return;
+        if (_sleepTimerMinutes == -1) {
+          setState(() {
+            _liveReadActive = false;
+            _sleepTimerMinutes = null;
+          });
+          return;
+        }
         if (_autoTurnPages && pageIdx + 1 < entries.length) {
           _advanceToNextPageLive(novel, entries, pageIdx + 1);
         } else {
@@ -495,9 +597,45 @@ class _BookReaderViewState extends State<BookReaderView> {
         indentParagraphs: _indentParagraphs,
       ),
     );
-    return Text.rich(
-      builtSpan,
-      textAlign: _justify ? TextAlign.justify : TextAlign.left,
+    if (!_liveReadActive) {
+      return Text.rich(
+        builtSpan,
+        textAlign: _justify ? TextAlign.justify : TextAlign.left,
+      );
+    }
+    return ValueListenableBuilder<TtsPlaybackState>(
+      valueListenable: widget.appState.tts.stateNotifier,
+      builder: (_, ttsState, __) {
+        final snip = ttsState.isPlaying ? ttsState.currentSnippet.trim() : '';
+        if (snip.length >= 6) {
+          final probe = snip.length > 42 ? snip.substring(0, 42) : snip;
+          final idx = chunk.toLowerCase().indexOf(probe.toLowerCase());
+          if (idx >= 0) {
+            final end = (idx + snip.length).clamp(idx, chunk.length);
+            return Text.rich(
+              TextSpan(
+                style: baseStyle,
+                children: [
+                  if (idx > 0) TextSpan(text: chunk.substring(0, idx)),
+                  TextSpan(
+                    text: chunk.substring(idx, end),
+                    style: baseStyle.copyWith(
+                      backgroundColor: accent.withOpacity(0.20),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (end < chunk.length) TextSpan(text: chunk.substring(end)),
+                ],
+              ),
+              textAlign: _justify ? TextAlign.justify : TextAlign.left,
+            );
+          }
+        }
+        return Text.rich(
+          builtSpan,
+          textAlign: _justify ? TextAlign.justify : TextAlign.left,
+        );
+      },
     );
   }
 
@@ -878,6 +1016,48 @@ class _BookReaderViewState extends State<BookReaderView> {
                         const SizedBox(width: 4),
                         InkWell(
                           borderRadius: BorderRadius.circular(8),
+                          onTap: _cycleQuickSpeed,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: appCs.primary.withOpacity(0.10),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _speedDisplayLabel(),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: appCs.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: _cycleSleepTimer,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: (_sleepTimerMinutes != null ? const Color(0xFFF59E0B) : muted).withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _sleepTimerMinutes == null
+                                  ? 'Sleep'
+                                  : (_sleepTimerMinutes == -1 ? '1 Pg' : '${_sleepTimerMinutes}m'),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: _sleepTimerMinutes != null ? const Color(0xFFF59E0B) : muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
                           onTap: () =>
                               setState(() => _autoTurnPages = !_autoTurnPages),
                           child: Padding(
@@ -890,6 +1070,22 @@ class _BookReaderViewState extends State<BookReaderView> {
                                 fontWeight: FontWeight.w700,
                                 color: _autoTurnPages ? appCs.primary : muted,
                               ),
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _exportingAudio
+                              ? null
+                              : () => _exportCurrentPageAudiobook(novel, currentEntry),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              _exportingAudio
+                                  ? Icons.hourglass_top_rounded
+                                  : Icons.download_for_offline_outlined,
+                              size: 16,
+                              color: appCs.primary,
                             ),
                           ),
                         ),

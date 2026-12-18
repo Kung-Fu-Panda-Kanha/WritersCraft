@@ -619,7 +619,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
       safetyTimer?.cancel();
       applyState();
     }
-    safetyTimer = Timer(const Duration(milliseconds: 3500), revealOnce);
+    safetyTimer = Timer(const Duration(seconds: 12), revealOnce);
     _speakLineIfEnabled(reply, exp, onPlaybackStart: revealOnce);
   }
 
@@ -668,7 +668,7 @@ class _AnimeAssistantSheetState extends State<AnimeAssistantSheet>
         _expression = moment.expression;
       });
     }
-    tapTimer = Timer(const Duration(milliseconds: 3000), revealTap);
+    tapTimer = Timer(const Duration(seconds: 10), revealTap);
     _speakLineIfEnabled(moment.line, moment.expression, onPlaybackStart: revealTap);
   }
 

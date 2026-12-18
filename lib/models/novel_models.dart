@@ -75,6 +75,7 @@ class LoreEntry {
   String traits;
   String backstory;
   String? portraitPath;
+  int? kokoroVoiceSid;
 
   LoreEntry({
     String? id,
@@ -84,6 +85,7 @@ class LoreEntry {
     this.traits = '',
     this.backstory = '',
     this.portraitPath,
+    this.kokoroVoiceSid,
   }) : id = id ?? _uuid.v4().substring(0, 8);
 
   Map<String, dynamic> toJson() => {
@@ -94,6 +96,7 @@ class LoreEntry {
         'traits': traits,
         'backstory': backstory,
         'portraitPath': portraitPath,
+        if (kokoroVoiceSid != null) 'kokoroVoiceSid': kokoroVoiceSid,
       };
 
   factory LoreEntry.fromJson(Map<String, dynamic> json) => LoreEntry(
@@ -104,6 +107,7 @@ class LoreEntry {
         traits: json['traits'] as String? ?? '',
         backstory: json['backstory'] as String? ?? '',
         portraitPath: json['portraitPath'] as String?,
+        kokoroVoiceSid: (json['kokoroVoiceSid'] as num?)?.toInt(),
       );
 }
 

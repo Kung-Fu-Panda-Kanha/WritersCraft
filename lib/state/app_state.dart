@@ -478,6 +478,8 @@ class AppState extends ChangeNotifier {
     String? cloudTtsApiKey,
     int? cloudTtsCharsUsedMonth,
     String? cloudTtsUsageMonthKey,
+    String? appVoiceEngine,
+    bool? aiSpeakerDetectionEnabled,
   }) {
     if (themePreset != null) _prefs.themePreset = themePreset;
     if (accentColorValue != null) _prefs.accentColorValue = accentColorValue;
@@ -547,6 +549,8 @@ class AppState extends ChangeNotifier {
     }
     if (cloudTtsCharsUsedMonth != null) _prefs.cloudTtsCharsUsedMonth = cloudTtsCharsUsedMonth;
     if (cloudTtsUsageMonthKey != null) _prefs.cloudTtsUsageMonthKey = cloudTtsUsageMonthKey;
+    if (appVoiceEngine != null) _prefs.appVoiceEngine = appVoiceEngine;
+    if (aiSpeakerDetectionEnabled != null) _prefs.aiSpeakerDetectionEnabled = aiSpeakerDetectionEnabled;
     _storage.savePreferences(_prefs);
     notifyListeners();
   }

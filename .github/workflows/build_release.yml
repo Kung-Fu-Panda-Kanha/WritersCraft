@@ -83,7 +83,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "WritersCraft-${TAG}.apk" "WritersCraft-${TAG}.aab" --clobber
           else
-            gh release create "$TAG" "WritersCraft-${TAG}.apk" "WritersCraft-${TAG}.aab" \
+            gh release create "$TAG" "WritersCraft-${TAG}.apk" "WritersCraft-${TAG}.aab" --latest \
               --title "Writer's Craft ${TAG}" \
               --notes "Latest release of Writer's Craft (${TAG}) for Android (APK & AAB), Windows, and Linux. Installs cleanly over your existing app while keeping all novels and settings safe."
           fi
